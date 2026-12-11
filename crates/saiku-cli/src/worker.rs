@@ -81,12 +81,14 @@ struct Prepared {
     config: WorkerConfig,
     plan: ExecutionPlan,
     system_prompt: SystemPrompt,
-    /// 已经解析好的运行时启动参数。
+    /// 已经解析好的运行时启动参数（第一条是主路由，其余是 fallback）。
     ///
     /// 在 `prepare` 阶段就解析完，是为了让「运行时不可用」这类拒绝发生在
     /// **建立任何状态之前** —— 否则主控会先在 stdout 上看到半条事件流、
     /// 然后才收到退出码 64，那种顺序很难解释。
-    command: RuntimeCommand,
+    commands: Vec<RuntimeCommand>,
+    /// 第一次 attempt 的编号。普通派工是 1；`saiku resume` 把它接到上一次后面。
+    attempt_base: u32,
     run_dir: PathBuf,
     cancel_file: Option<PathBuf>,
     result_path: Option<PathBuf>,
@@ -109,6 +111,14 @@ struct RuntimeCommand {
     inherit_env: bool,
     /// 状态目录建好之后才写的文件（DSH patch）。
     pending_files: Vec<(PathBuf, String)>,
+    /// 这条路由交给 `initialize` 的 provider / model / effort 与展示名。
+    ///
+    /// 放在命令上而不是从配置里读：fallback 时每条路由各有自己的模型，
+    /// 而 `initialize` 一旦握手就钉住了 —— 换路由只能开新 attempt。
+    provider: String,
+    model: String,
+    reasoning_effort: Option<String>,
+    label: String,
     /// 执行层表达不了、只留档的授权缺口（目前是 commit / push）。
     ///
     /// 带着它一路走到结论：写进 `result.unverified` 与事件流。缺口**写在纸上**才算
@@ -156,10 +166,10 @@ fn prepare(args: &WorkerArgs) -> Result<Prepared, SpecError> {
         registry.compose_system_prompt(config.prompt_scope, plan.policy.agent, plan.policy.mode, None)?;
 
     let run_dir = config.state_root.join("runs").join(&plan.task_id);
-    // 运行时能力在建立任何状态之前就查清。
-    let command = runtime_command(&config, &plan, &system_prompt, &run_dir)?;
-    // 缺口说明要跟着结论走（`command` 之后会被移进 `Prepared`）。
-    let guard_notes = command.guard_notes.clone();
+    // 运行时能力在建立任何状态之前就查清（主路由与全部 fallback）。
+    let commands = runtime_commands(&config, &plan, &system_prompt, &run_dir)?;
+    // 缺口说明要跟着结论走（`commands` 之后会被移进 `Prepared`）。
+    let guard_notes = commands.first().map(|c| c.guard_notes.clone()).unwrap_or_default();
 
     let watcher = CancelWatcher::new(args.cancel_file.clone(), &plan.task_id);
     watcher.preflight()?;
@@ -169,9 +179,10 @@ fn prepare(args: &WorkerArgs) -> Result<Prepared, SpecError> {
         return Err(SpecError::new(
             code::TASK_ALREADY_SEEN,
             format!(
-                "状态目录里已经有 task_id `{}` 的结论：{}。换一个 task_id，或先清掉该状态目录",
+                "状态目录里已经有 task_id `{}` 的结论：{}。要接着做用 `saiku resume {}`，要重跑加 --rerun",
                 plan.task_id,
-                settled.display()
+                settled.display(),
+                plan.task_id
             ),
         ));
     }
@@ -181,7 +192,7 @@ fn prepare(args: &WorkerArgs) -> Result<Prepared, SpecError> {
     std::fs::write(run_dir.join("system-prompt.md"), system_prompt.text()).map_err(|e| {
         SpecError::new(code::CONFIG_INVALID, format!("写入 system-prompt.md 失败：{e}"))
     })?;
-    for (path, text) in &command.pending_files {
+    for (path, text) in commands.iter().flat_map(|c| c.pending_files.iter()) {
         std::fs::write(path, text).map_err(|e| {
             SpecError::new(code::CONFIG_INVALID, format!("写入 {} 失败：{e}", path.display()))
         })?;
@@ -191,7 +202,8 @@ fn prepare(args: &WorkerArgs) -> Result<Prepared, SpecError> {
         config,
         plan,
         system_prompt,
-        command,
+        commands,
+        attempt_base: args.attempt_base.max(1),
         run_dir,
         cancel_file: args.cancel_file.clone(),
         result_path: args.result.clone(),
@@ -218,31 +230,79 @@ fn load_task(source: &TaskSource) -> Result<(TaskSpec, String), SpecError> {
     }
 }
 
-fn runtime_command(
+fn runtime_commands(
     config: &WorkerConfig,
     plan: &ExecutionPlan,
     system_prompt: &SystemPrompt,
     run_dir: &Path,
-) -> Result<RuntimeCommand, SpecError> {
+) -> Result<Vec<RuntimeCommand>, SpecError> {
     match &config.runtime {
-        RuntimeSpec::DshSdk { node, entry, version, profile, route, sandbox, session_log_upload, preamble, .. } => {
-            dsh_runtime_command(DshCommandInput {
-                config,
-                plan,
-                node,
-                entry,
-                profile,
-                route: route.as_ref(),
-                sandbox,
-                version,
-                session_log_upload: *session_log_upload,
-                preamble: preamble.as_deref(),
-                system_prompt,
-                run_dir,
-            })
+        RuntimeSpec::DshSdk {
+            node,
+            entry,
+            profile,
+            route,
+            route_fallbacks,
+            sandbox,
+            session_log_upload,
+            preamble,
+            ..
+        } => {
+            // 先查入口，再查路由：运行时没装是更早、更确定的一层原因
+            // （`a_missing_dsh_runtime_is_refused_before_any_state_is_created` 断言的就是它）。
+            if !entry.is_file() {
+                return Err(SpecError::new(
+                    code::RUNTIME_ENTRY_MISSING,
+                    format!("DSH 入口不存在：{}。先运行 `saiku runtime install`", entry.display()),
+                ));
+            }
+            let primary = route.as_ref().ok_or_else(|| {
+                SpecError::new(code::CONFIG_INVALID, "runtime.dsh-sdk 缺 route：不知道该往 patch 里写哪个适配器")
+            })?;
+            let mut routes = vec![primary.clone()];
+            routes.extend(route_fallbacks.iter().cloned());
+            // 路由（给 patch）与模型（给 initialize）按位对应。手工写的启动配置
+            // 也可能直接给这两份清单，所以这里显式查长度而不是默默截断。
+            let models: Vec<saiku_core::config::ModelRoute> = config
+                .model
+                .iter()
+                .cloned()
+                .chain(config.model_fallbacks.iter().cloned())
+                .collect();
+            if routes.len() != models.len() {
+                return Err(SpecError::new(
+                    code::CONFIG_INVALID,
+                    format!(
+                        "路由与模型数量不一致：route 有 {} 条，model 有 {} 条（fallback 必须成对）",
+                        routes.len(),
+                        models.len()
+                    ),
+                ));
+            }
+            let mut out = Vec::with_capacity(routes.len());
+            for (index, (route, model)) in routes.iter().zip(models.iter()).enumerate() {
+                out.push(dsh_runtime_command(DshCommandInput {
+                    config,
+                    plan,
+                    node,
+                    entry,
+                    profile,
+                    route,
+                    provider: model.provider.clone(),
+                    model: model.model.clone(),
+                    reasoning_effort: model.reasoning_effort.clone(),
+                    sandbox,
+                    session_log_upload: *session_log_upload,
+                    preamble: preamble.as_deref(),
+                    system_prompt,
+                    run_dir,
+                    index,
+                })?);
+            }
+            Ok(out)
         }
         RuntimeSpec::FixtureSdk { entry, scenario } => {
-            fixture_runtime_command(entry, scenario, &config.env, plan)
+            Ok(vec![fixture_runtime_command(entry, scenario, &config.env, plan)?])
         }
     }
 }
@@ -254,14 +314,17 @@ struct DshCommandInput<'a> {
     node: &'a Path,
     entry: &'a Path,
     profile: &'a str,
-    route: Option<&'a saiku_core::config::RouteSpec>,
+    route: &'a saiku_core::config::RouteSpec,
+    provider: String,
+    model: String,
+    reasoning_effort: Option<String>,
     sandbox: &'a str,
-    /// 钉住的内核版本：patch 里有些行只在新版本才有。
-    version: &'a str,
     session_log_upload: bool,
     preamble: Option<&'a Path>,
     system_prompt: &'a SystemPrompt,
     run_dir: &'a Path,
+    /// 第几条路由：patch 文件名靠它区分，否则 fallback 会覆盖主路由的 patch。
+    index: usize,
 }
 
 /// 真实 DSH（PRODUCT_PLAN §9.2a）：`node <bin.js> --profile sdk --patch <run_dir>/dsh-patch.json`，
@@ -276,9 +339,7 @@ fn dsh_runtime_command(input: DshCommandInput<'_>) -> Result<RuntimeCommand, Spe
             ),
         ));
     }
-    let route = input.route.ok_or_else(|| {
-        SpecError::new(code::CONFIG_INVALID, "runtime.dsh-sdk 缺 route：不知道该往 patch 里写哪个适配器")
-    })?;
+    let route = input.route;
     // 密钥在这里取，取不到就以 64 退出 —— 不要等到模型请求时才发现。
     let key = saiku_core::provider::read_key_from_spec(route, &saiku_core::userconfig::auth_path())?;
 
@@ -303,7 +364,12 @@ fn dsh_runtime_command(input: DshCommandInput<'_>) -> Result<RuntimeCommand, Spe
 ");
         persona.push_str(&text);
     }
-    let patch_path = input.run_dir.join("dsh-patch.json");
+    let patch_name = if input.index == 0 {
+        "dsh-patch.json".to_string()
+    } else {
+        format!("dsh-patch-{}.json", input.index)
+    };
+    let patch_path = input.run_dir.join(patch_name);
     let patch = saiku_dsh::runtime::render_patch(&saiku_dsh::runtime::PatchInput {
         route,
         persona_suffix: &persona,
@@ -314,7 +380,11 @@ fn dsh_runtime_command(input: DshCommandInput<'_>) -> Result<RuntimeCommand, Spe
         // 这一条**与版本无关**（0.2.1 就已经有该工具，参 docs/FRONTEND_MATRIX.md F5）。
         blocking_tools: true,
         guard: &guard,
+        tool_report: true,
     });
+    // 插件与 patch 同目录：patch 行里的 `./saiku-report.mjs` 由 loader 相对它锚定。
+    let plugin_path = input.run_dir.join("saiku-report.mjs");
+    let plugin_source = include_str!("../../../runtime/saiku-report.mjs").to_string();
 
     let mut env = input.config.env.clone();
     // 环境变量里给的也是**交集之后**的档：base bundle 的默认值只看启动配置，我们不吃它。
@@ -322,6 +392,11 @@ fn dsh_runtime_command(input: DshCommandInput<'_>) -> Result<RuntimeCommand, Spe
         env.insert(k, v);
     }
     env.insert(route.key_env.clone(), key);
+    // 插件把结果写到这里；监工收尾时读它（`conclude` 里优先于正文里的文本块）。
+    env.insert(
+        "SAIKU_REPORT_PATH".to_string(),
+        input.run_dir.join("wire.json").display().to_string(),
+    );
 
     Ok(RuntimeCommand {
         program: input.node.to_path_buf(),
@@ -334,7 +409,11 @@ fn dsh_runtime_command(input: DshCommandInput<'_>) -> Result<RuntimeCommand, Spe
         ],
         env,
         inherit_env: true,
-        pending_files: vec![(patch_path, patch)],
+        pending_files: vec![(patch_path, patch), (plugin_path, plugin_source)],
+        label: format!("{}/{}", input.provider, input.model),
+        provider: input.provider,
+        model: input.model,
+        reasoning_effort: input.reasoning_effort,
         guard_notes: guard.recorded,
     })
 }
@@ -382,6 +461,10 @@ fn fixture_runtime_command(
         env,
         inherit_env: false,
         pending_files: Vec::new(),
+        label: "（假内核）".to_string(),
+        provider: "fixture".to_string(),
+        model: "fixture".to_string(),
+        reasoning_effort: None,
         // 夹具不是真实执行层，没有 guard 可算；缺口清单也只对真实 DSH 有意义。
         guard_notes: Vec::new(),
     })
@@ -431,7 +514,7 @@ async fn execute(prepared: Prepared) -> i32 {
             pid_started_at: status::process_start_ms(std::process::id()),
             runtime_pid: None,
             workspace: prepared.plan.workspace.display().to_string(),
-            model: prepared.config.model.as_ref().map(|m| format!("{}/{}", m.provider, m.model)),
+            model: prepared.commands.first().map(|c| c.label.clone()),
             ga: prepared.config.ga.clone(),
             account: prepared.config.account.clone(),
             goal: None,
@@ -443,7 +526,7 @@ async fn execute(prepared: Prepared) -> i32 {
             activity: status::Activity { kind: "starting".into(), name: None, summary: None, since: started },
             notice: None,
             counters: Default::default(),
-            attempt: 1,
+            attempt: prepared.attempt_base,
             max_attempts: liveness.max_attempts,
             last_error: None,
             usage: None,
@@ -490,13 +573,19 @@ async fn execute(prepared: Prepared) -> i32 {
 
     // 整个任务一个墙钟预算，续跑不重置它。
     let deadline = tokio::time::Instant::now() + Duration::from_secs(prepared.plan.timeout_seconds);
-    let mut attempt: u32 = 1;
+    let mut attempt: u32 = prepared.attempt_base;
+    // 第几条路由。只有**模型侧失败且可重试**时才前进 —— 卡死与 DSML 泄漏
+    // 换路由没有意义（那不是路由的错），所以它们留在同一条上重跑。
+    let mut route: usize = 0;
     let mut prompt = prepared.plan.instruction.clone();
     loop {
+        let command = &prepared.commands[route];
         status.status.attempt = attempt;
+        status.status.model = Some(command.label.clone());
         status.flush(true);
         let ended = run_attempt(
             &prepared,
+            command,
             &mut sink,
             &mut projection,
             &mut watcher,
@@ -506,16 +595,22 @@ async fn execute(prepared: Prepared) -> i32 {
             deadline,
         )
         .await;
-        let retry_reason = match &ended {
-            AttemptEnd::Ran { outcome: RunOutcome::Stalled(reason), .. } => Some(("STALLED", reason.clone())),
+        let retry = match &ended {
+            AttemptEnd::Ran { outcome: RunOutcome::Stalled(reason), .. } => {
+                Some(Retry::Same("STALLED", reason.clone()))
+            }
             AttemptEnd::Ran { outcome: RunOutcome::TurnEnded, .. } if tool_call_as_text(&projection) => {
                 status.status.counters.tool_call_as_text += 1;
-                Some(("TOOL_CALL_AS_TEXT", "模型把工具调用当成正文吐出后收工".to_string()))
+                Some(Retry::Same("TOOL_CALL_AS_TEXT", "模型把工具调用当成正文吐出后收工".to_string()))
             }
+            // 模型侧失败只有**可重试**的那几类才换路由；额度用尽、密钥无效、路由名错
+            // 换哪个供应商都一样，重派只是白烧配额（§6.5.6 的 retryable 表）。
+            _ if route + 1 < prepared.commands.len() => model_fallback_reason(&ended, &projection)
+                .map(|(code, reason)| Retry::NextRoute(code, reason)),
             _ => None,
         };
-        match retry_reason {
-            Some((code, reason)) if attempt < liveness.max_attempts => {
+        match retry {
+            Some(Retry::Same(code, reason)) if attempt < liveness.max_attempts => {
                 status.error(code, &reason);
                 let _ = sink.diagnostic(
                     "warn",
@@ -523,21 +618,89 @@ async fn execute(prepared: Prepared) -> i32 {
                     &format!("第 {attempt} 次运行：{reason}；开第 {} 次（共 {} 次）", attempt + 1, liveness.max_attempts),
                 );
                 attempt += 1;
-                prompt = format!(
-                    "{}\n\n---\n\n# 续跑说明（第 {attempt} 次）\n\n上一次运行被终止：{reason}。\
-                     工作区里可能已有上一次的成果：先 `git status` 与 `git log --oneline -10` 看已完成的部分，\
-                     接着做剩下的，不要重做已提交的功能块。",
-                    prepared.plan.instruction
-                );
+                prompt = continuation_prompt(&prepared.plan.instruction, attempt, &reason);
                 continue;
             }
-            Some((code, reason)) => {
+            Some(Retry::NextRoute(code, reason)) if attempt < liveness.max_attempts => {
+                status.error(code, &reason);
+                route += 1;
+                attempt += 1;
+                let next = &prepared.commands[route];
+                let _ = sink.diagnostic(
+                    "warn",
+                    Some("MODEL_FALLBACK"),
+                    &format!(
+                        "第 {} 次运行因 {code} 失败：{reason}；换到备用路由 {}（第 {attempt} 次运行）",
+                        attempt - 1,
+                        next.label
+                    ),
+                );
+                status.status.notice = Some(status::Notice {
+                    code: "MODEL_FALLBACK".into(),
+                    message: status::clip(
+                        &format!("{code}：换到 {} 重试", next.label),
+                        200,
+                    ),
+                    retryable: true,
+                    at: status::now_ms(),
+                });
+                prompt = continuation_prompt(&prepared.plan.instruction, attempt, &reason);
+                continue;
+            }
+            Some(Retry::Same(code, reason)) | Some(Retry::NextRoute(code, reason)) => {
                 status.error(code, &reason);
                 return conclude(&prepared, sink, projection, status, ended, Some(code));
             }
             None => return conclude(&prepared, sink, projection, status, ended, None),
         }
     }
+}
+
+/// 续跑时加在指令后面的说明。它不改变验收，只告诉模型「先看已经做到哪了」。
+fn continuation_prompt(original: &str, attempt: u32, reason: &str) -> String {
+    format!(
+        "{original}\n\n---\n\n# 续跑说明（第 {attempt} 次）\n\n上一次运行被终止：{reason}。\
+         工作区里可能已有上一次的成果：先 `git status` 与 `git log --oneline -10` 看已完成的部分，\
+         接着做剩下的，不要重做已提交的功能块。"
+    )
+}
+
+/// 模型侧失败是否值得「换一条路由再试」。
+///
+/// 只认**可重试**的失败类（限流 / 5xx / 网络）：额度用尽、密钥无效、路由名错、
+/// 上下文超限换供应商也一样，要由调度者改配置，而不是让工人白烧一次配额。
+fn model_fallback_reason(ended: &AttemptEnd, projection: &Projection) -> Option<(&'static str, String)> {
+    let AttemptEnd::Ran { .. } = ended else { return None };
+    // 只有「轮次以 error 收尾」才算模型失败；`blocked` / `max-tokens` / 取消都不是。
+    if projection.last_end().map(|e| e.kind.as_str()) != Some("error") {
+        return None;
+    }
+    let text = projection
+        .failures
+        .iter()
+        .map(|f| f.message.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let provider_code = projection
+        .last_end()
+        .and_then(|e| e.code.clone())
+        .or_else(|| projection.failures.iter().rev().find_map(|f| f.code.clone()));
+    let class = saiku_core::failure::classify_with(
+        projection.last_end().and_then(|e| e.status),
+        provider_code.as_deref(),
+        &text,
+    );
+    if class.retryable {
+        Some((class.code, text))
+    } else {
+        None
+    }
+}
+
+/// 续跑时的两种重试：同一条路由重跑，或换下一条路由。
+enum Retry {
+    Same(&'static str, String),
+    NextRoute(&'static str, String),
 }
 
 /// 一次运行（attempt）的结局。
@@ -557,6 +720,7 @@ enum AttemptEnd {
 #[allow(clippy::too_many_arguments)]
 async fn run_attempt(
     prepared: &Prepared,
+    command: &RuntimeCommand,
     sink: &mut EventSink,
     projection: &mut Projection,
     watcher: &mut CancelWatcher,
@@ -566,7 +730,6 @@ async fn run_attempt(
     deadline: tokio::time::Instant,
 ) -> AttemptEnd {
     let task_id = prepared.plan.task_id.clone();
-    let command = &prepared.command;
 
     let _ = sink.state(WorkerState::Starting, &format!("拉起运行时（第 {attempt} 次）"));
     status.set_state("starting");
@@ -612,17 +775,11 @@ async fn run_attempt(
     let _ = sink.state(WorkerState::Running, "握手");
     status.set_state("running");
     let session_id = format!("saiku-{task_id}-{}", now_nanos());
-    let route = prepared.config.model.clone();
-    let (provider, model, reasoning_effort) = match &route {
-        Some(route) => (route.provider.clone(), route.model.clone(), route.reasoning_effort.clone()),
-        // 夹具不会真的调用模型，所以这里给的是显式占位而不是「一个编造的默认路由」。
-        None => ("fixture".to_string(), "fixture".to_string(), None),
-    };
     let init_params = serde_json::to_value(InitializeParams {
         cwd: prepared.plan.workspace.display().to_string(),
-        provider,
-        model,
-        reasoning_effort,
+        provider: command.provider.clone(),
+        model: command.model.clone(),
+        reasoning_effort: command.reasoning_effort.clone(),
     })
     .unwrap_or(Value::Null);
 
@@ -868,10 +1025,37 @@ fn conclude(
     result.runtime_version = runtime_version;
     result.policy = Some(prepared.plan.policy.clone());
     result.usage = projection.usage.clone();
-    result.summary = summary_text(&projection);
+    // 工人交回的是 `<saiku:result>` 契约块，不是一篇报告（参 `core::wire`）。
+    // 块外文字（如果有）仍然整份留在 final-message.md —— 人要看细节时有地方看。
+    //
+    // 优先读 `wire.json`：那是 `saiku_report` 工具写下的（执行层校验 + 交完即结束本轮），
+    // 比正文里的文本块可靠。工具没装上（旧运行时/插件激活失败）时退回解析正文。
+    let wire_path = run_dir.join("wire.json");
+    let tool_wire = match std::fs::read_to_string(&wire_path) {
+        Ok(raw) => match serde_json::from_str::<saiku_core::wire::WireReport>(&raw) {
+            Ok(report) => report.sanitize(),
+            Err(e) => {
+                result.unverified.push(format!(
+                    "saiku_report 写出的 wire.json 解析失败（{e}）；本次改用正文里的契约块或原文"
+                ));
+                None
+            }
+        },
+        Err(_) => None,
+    };
+    let full_text = projection.assistant_text();
+    let (text_wire, remainder) = saiku_core::wire::extract(&full_text);
+    let wire = tool_wire.or(text_wire);
+    if let Some(w) = &wire {
+        result.wire = Some(w.clone());
+    }
+    result.summary = match &result.wire {
+        Some(w) if !w.did.is_empty() => summary_from_text(&w.did),
+        _ => summary_from_text(if wire.is_some() { &remainder } else { &full_text }),
+    };
     result.verification = build_verification(&prepared.plan, &projection, &run_dir);
     let final_message = run_dir.join("final-message.md");
-    let _ = std::fs::write(&final_message, projection.assistant_text());
+    let _ = std::fs::write(&final_message, &full_text);
     result.artifacts = vec![
         saiku_core::result::ArtifactRef {
             kind: "events".to_string(),
@@ -882,6 +1066,12 @@ fn conclude(
             path: final_message.display().to_string(),
         },
     ];
+    if wire_path.is_file() {
+        result.artifacts.push(saiku_core::result::ArtifactRef {
+            kind: "wire".to_string(),
+            path: wire_path.display().to_string(),
+        });
+    }
     if projection.orphans > 0 {
         // 真实日志里稳定存在少量没有结果的调用，所以只报数字，不判失败。
         let _ = sink.diagnostic(
@@ -1048,11 +1238,46 @@ fn conclude(
         }
     };
 
+    // 工人说「有件事要你定」时，这次就不算完成 —— 即便轮次以 completed 收尾。
+    // 「问完顺便宣布成功」是这类协议最常见的假成功，必须由 Saiku 按住。
+    apply_worker_ask(&mut result);
+    // 工人模式是**要求**交契约块的；没交就是协议没走通。不判失败（活可能真干完了），
+    // 但要留痕，让调度者知道这次得自己读 final-message.md。
+    if prepared.config.prompt_scope == saiku_core::agent::PromptScope::Worker
+        && result.wire.is_none()
+        && !projection.assistant_text().trim().is_empty()
+    {
+        result.unverified.push(
+            "工人没有给出 <saiku:result> 契约块；summary 取自原文，调度者需要读 final-message.md".to_string(),
+        );
+    }
+
     if was_cancelled && !termination.exited {
         result.blocker("CANCEL_NOT_CONFIRMED", termination.detail.clone());
     }
 
     finish(&mut sink, prepared, result, termination, &mut status)
+}
+
+/// 契约块里的 `ask` 非空 = 工人在等人，不是「做完了」。
+///
+/// 两条实测：
+/// - 轮次 `completed` 但 `ask` 非空 → `blocked`（「问完顺便宣布成功」必须按住）；
+/// - 验收没过（`ACCEPTANCE_FAILED`）但 `ask` 非空也要 `blocked` —— 2026-12-11 真机
+///   实测：Windows 沙箱 `grantWrite` 失败让 shell 起不来，工人写 `ask` 请人修环境，
+///   如果只报 `failed`，调度者会去重派，而真正该做的是人修环境。
+///   只有「纯验收失败」才升级：模型真失败（`MODEL_*` 等）仍按失败报。
+fn apply_worker_ask(result: &mut TaskResult) {
+    let Some(wire) = &result.wire else { return };
+    if !wire.needs_decision() {
+        return;
+    }
+    let acceptance_only = result.status == TaskStatus::Failed
+        && result.blockers.iter().all(|b| b.code.starts_with("ACCEPTANCE_"));
+    if result.status == TaskStatus::Completed || acceptance_only {
+        result.blocker("WORKER_ASKED", format!("工人需要决定：{}", wire.ask.join("；")));
+        result.status = TaskStatus::Blocked;
+    }
 }
 
 /// 工具调用被当正文吐出（Ether 实测：`<｜DSML｜tool_calls>` 没被解析，运行时把它当最终回复收工）。
@@ -1636,8 +1861,7 @@ fn command_matches(executed: &str, expected: &str) -> bool {
         .any(|segment| segment == expected)
 }
 
-fn summary_text(projection: &Projection) -> String {
-    let text = projection.assistant_text();
+fn summary_from_text(text: &str) -> String {
     let text = text.trim();
     if text.is_empty() {
         return "运行时没有产出助手正文".to_string();
@@ -1666,6 +1890,31 @@ fn finish(
         result.blocker("RUNTIME_SHUTDOWN_FAILED", termination.detail.clone());
         if result.status == TaskStatus::Completed {
             result.status = TaskStatus::Failed;
+        }
+    }
+    // 交件：验收回答「做得对不对」，交付物回答「东西在哪」。模型自报不算 ——
+    // 文件不存在或为空就是没交，哪怕正文说了一百遍「报告已生成」。
+    for rel in &prepared.plan.deliverables {
+        let path = if rel.is_absolute() {
+            rel.clone()
+        } else {
+            prepared.plan.workspace.join(rel)
+        };
+        let present = std::fs::metadata(&path)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
+        result.artifacts.push(saiku_core::result::ArtifactRef {
+            kind: "deliverable".to_string(),
+            path: path.display().to_string(),
+        });
+        if !present {
+            result.blocker(
+                "DELIVERABLE_MISSING",
+                format!("约定的交付物不存在或为空：{}", rel.display()),
+            );
+            if result.status == TaskStatus::Completed {
+                result.status = TaskStatus::Blocked;
+            }
         }
     }
     let _ = sink.diagnostic(
@@ -1780,7 +2029,7 @@ mod tests {
             "type":"assistant/message","turn":1,"step":1,
             "message":{"content":[{"type":"text","text":long}]}
         }));
-        let summary = summary_text(&projection);
+        let summary = summary_from_text(&projection.assistant_text());
         assert!(summary.ends_with("…（已截断）"));
         assert!(summary.chars().count() < 5000);
     }
@@ -1788,6 +2037,78 @@ mod tests {
     #[test]
     fn empty_projection_says_so_instead_of_faking_a_summary() {
         let projection = Projection::new();
-        assert_eq!(summary_text(&projection), "运行时没有产出助手正文");
+        assert_eq!(summary_from_text(&projection.assistant_text()), "运行时没有产出助手正文");
+    }
+
+    #[test]
+    fn an_ask_escalates_completed_and_acceptance_only_failures_to_blocked() {
+        use saiku_core::wire::WireReport;
+        let ask = || Some(WireReport { ask: vec!["修环境".into()], ..Default::default() });
+
+        let mut completed = TaskResult::new("t", TaskStatus::Completed, "");
+        completed.wire = ask();
+        apply_worker_ask(&mut completed);
+        assert_eq!(completed.status, TaskStatus::Blocked);
+        assert!(completed.blockers.iter().any(|b| b.code == "WORKER_ASKED"));
+
+        // 真机实测的形状：shell 起不来 → 验收没过 + ask 请人修环境。
+        let mut acceptance = TaskResult::new("t", TaskStatus::Failed, "");
+        acceptance.blocker("ACCEPTANCE_FAILED", "验收未通过：accept-1");
+        acceptance.wire = ask();
+        apply_worker_ask(&mut acceptance);
+        assert_eq!(acceptance.status, TaskStatus::Blocked);
+
+        // 模型真失败不升级：那是「重派可能有用」，不是「等你想」。
+        let mut model = TaskResult::new("t", TaskStatus::Failed, "");
+        model.blocker("MODEL_SERVER_ERROR", "500");
+        model.wire = ask();
+        apply_worker_ask(&mut model);
+        assert_eq!(model.status, TaskStatus::Failed);
+    }
+
+    #[test]
+    fn continuation_prompt_keeps_the_original_instruction() {
+        let prompt = continuation_prompt("做 A 与 B", 2, "卡死");
+        assert!(prompt.starts_with("做 A 与 B"));
+        assert!(prompt.contains("第 2 次"));
+        assert!(prompt.contains("卡死"));
+    }
+
+    fn ended_after(turn_end: Value) -> (AttemptEnd, Projection) {
+        let mut projection = Projection::new();
+        projection.apply(&serde_json::json!({
+            "type": "turn/end", "turn": 1, "reason": turn_end
+        }));
+        let ended = AttemptEnd::Ran {
+            outcome: RunOutcome::TurnEnded,
+            termination: ProcessTermination {
+                exited: true,
+                detail: "自然退出".into(),
+                abnormal: false,
+                exit_code: Some(0),
+            },
+            runtime_version: None,
+            session_id: "s".into(),
+            wait_error: None,
+        };
+        (ended, projection)
+    }
+
+    /// fallback 只接**可重试**的模型失败：限流换一家有意义，额度用尽换一家只是白烧。
+    #[test]
+    fn only_retryable_model_failures_get_a_fallback_route() {
+        let (ended, projection) = ended_after(serde_json::json!({
+            "kind": "error", "error": { "message": "rate limited", "status": 429 }
+        }));
+        assert!(model_fallback_reason(&ended, &projection).is_some());
+
+        let (ended, projection) = ended_after(serde_json::json!({
+            "kind": "error", "error": { "message": "Insufficient Balance", "code": "QUOTA", "status": 402 }
+        }));
+        assert!(model_fallback_reason(&ended, &projection).is_none(), "额度用尽不该换路由");
+
+        // 轮次正常结束（哪怕中途有过重试）不触发 fallback。
+        let (ended, projection) = ended_after(serde_json::json!({ "kind": "completed" }));
+        assert!(model_fallback_reason(&ended, &projection).is_none());
     }
 }

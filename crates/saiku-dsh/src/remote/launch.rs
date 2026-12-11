@@ -117,6 +117,8 @@ pub fn interactive(input: InteractiveInput<'_>) -> SpecResult<InteractiveLaunch>
             session_log_upload: cfg.runtime.session_log_upload,
             guard: &guard,
             session_search: true,
+            // 交互会话不注入「交回结果」工具：那是给工人的，人用不上。
+            tool_report: false,
             // 交互面现在能回答提问了：`user-questions/request` → 弹层 → `$events/result`。
             // 端到端有 live 用例 `remote_live_a_question_is_answered_through_the_waterfall`
             // （真内核 + 脚本化模型，2026-11-13 通过）。headless 仍然摘掉 —— 那边没有人答。

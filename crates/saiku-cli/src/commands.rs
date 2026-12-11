@@ -41,6 +41,7 @@ const EMBEDDED_PROMPTS: &[(&str, &str)] = &[
     ("build-behavior.md", include_str!("../../../prompts/build-behavior.md")),
     ("echo-style.md", include_str!("../../../prompts/echo-style.md")),
     ("plan-behavior.md", include_str!("../../../prompts/plan-behavior.md")),
+    ("worker-output.md", include_str!("../../../prompts/worker-output.md")),
 ];
 
 type CmdResult = Result<i32, SpecError>;
@@ -51,6 +52,8 @@ pub async fn dispatch(argv: &[String]) -> i32 {
         "run" => cmd_run(&argv[1..]).await,
         "status" | "ls" => cmd_status(&argv[1..], argv[0] == "ls"),
         "wait" => cmd_wait(&argv[1..]).await,
+        "watch" => cmd_watch(&argv[1..]).await,
+        "resume" => cmd_resume(&argv[1..]),
         "report" => cmd_report(&argv[1..]),
         "logs" => cmd_logs(&argv[1..]),
         "cancel" => cmd_cancel(&argv[1..]).await,
@@ -180,7 +183,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
         argv,
         &["--config", "--workspace", "--id", "--accept", "--preamble", "--worktree", "--git-base", "--prompt",
           "--model", "--timeout", "--agent", "--state-root", "--by", "--format", "--permission",
-          "--effort", "--ga", "--need", "--goal", "--goal-rounds"],
+          "--effort", "--deliverable", "--ga", "--need", "--goal", "--goal-rounds"],
         &["--detach", "--rerun"],
     )?;
     // TUI 粘贴可能超过 Windows 的命令行长度，也可能恰好是文件名。
@@ -262,7 +265,8 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
         || flags.one("--worktree").is_some()
         || flags.one("--git-base").is_some()
         || flags.one("--by").is_some()
-        || flags.one("--preamble").is_some();
+        || flags.one("--preamble").is_some()
+        || flags.one("--deliverable").is_some();
     let is_task_book = literal_prompt.is_none() && (task_arg == "-" || Path::new(&task_arg).is_file());
     let (instruction, json_task, default_id) = if is_task_book {
         load_task_source(&task_arg)?
@@ -388,12 +392,13 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
 
     // GA 取号的结果：ga id、账户 id、租约目录。三者在配置物化时一起落盘。
     let mut ga_pick: Option<(String, String, PathBuf)> = None;
-    let (runtime_spec, model_route, model_label) = match fixture_scenario {
+    let (runtime_spec, model_route, model_label, model_fallbacks) = match fixture_scenario {
         // 假内核不碰模型，路由与密钥一律不需要。
         Some(scenario) => (
             RuntimeSpec::FixtureSdk { entry: None, scenario: Some(scenario) },
             None,
             "（假内核）".to_string(),
+            Vec::new(),
         ),
         None => {
             // 先取号再解析路由：账户决定用哪把钥匙，而钥匙在 `route_spec` 里。
@@ -432,6 +437,19 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
                 route_spec.models.iter().map(|m| m.id.clone()).next().unwrap_or_default();
             let layout = RuntimeLayout::new(cfg.runtime_dir(), cfg.dsh_version());
             layout.check().map_err(|m| SpecError::new(code::RUNTIME_ENTRY_MISSING, m))?;
+            // 备用路由与主路由**同时**解析并在派工前校验：一条写错的 fallback 应该在
+            // 派工那一秒就以 64 退出，而不是等主路由先烧完配额才发现备份也是错的。
+            let mut route_fallbacks = Vec::new();
+            let mut model_fallbacks = Vec::new();
+            for raw in &cfg.worker.fallback_models {
+                let fallback = provider::resolve(raw, &cfg.provider, &task_id)?;
+                route_fallbacks.push(fallback.to_spec()?);
+                model_fallbacks.push(ModelRoute {
+                    provider: fallback.dsh_provider.clone(),
+                    model: fallback.model.clone(),
+                    reasoning_effort: effort.clone(),
+                });
+            }
             // 路由只解析一次：启动配置里写一份，派工失败时写进状态面一份，两边逐字相同。
             let spec = RuntimeSpec::DshSdk {
                 node: cfg.runtime.node.clone().unwrap_or_else(|| PathBuf::from("node")),
@@ -439,6 +457,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
                 version: cfg.dsh_version(),
                 profile: "sdk".into(),
                 route: Some(route_spec),
+                route_fallbacks,
                 sandbox: permission.sandbox().to_string(),
                 session_log_upload: cfg.runtime.session_log_upload,
                 preamble,
@@ -452,7 +471,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
                 },
                 reasoning_effort: effort.clone(),
             });
-            (spec, route, model)
+            (spec, route, model, model_fallbacks)
         }
     };
 
@@ -503,6 +522,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
         },
         agents: AgentSources { dir: agents_dir, prompts_dir },
         model: model_route.clone(),
+        model_fallbacks,
         env,
         timeouts: Timeouts { default_task_seconds: timeout, wait_seconds: timeout, ..Timeouts::default() },
         liveness: Liveness {
@@ -539,11 +559,28 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
             Acceptance::Manual { .. } => None,
         })
         .collect();
+    let deliverables: Vec<PathBuf> = {
+        let from_flags: Vec<PathBuf> =
+            flags.all("--deliverable").into_iter().map(PathBuf::from).collect();
+        if from_flags.is_empty() {
+            json_task.as_ref().map(|t| t.deliverables.clone()).unwrap_or_default()
+        } else {
+            from_flags
+        }
+    };
     if !commands.is_empty() {
         // 验收证据取自工具执行记录（M1 规则），所以模型必须**原样**跑这些命令。
         instruction.push_str("\n\n---\n\n## 验收命令（Saiku 按实际执行记录判定）\n\n完成后必须用 shell 工具**原样**运行下面每一条，不要改写、不要合并成一条：\n\n");
         for c in &commands {
             instruction.push_str(&format!("- `{c}`\n"));
+        }
+    }
+    if !deliverables.is_empty() {
+        // 交件是**文件**，不是消息里的一段 prose：调度者与用户要能直接打开、diff、归档。
+        // 这里只负责把路径告诉模型；存在与否由 worker 收尾时实际检查。
+        instruction.push_str("\n\n---\n\n## 交付物（Saiku 收尾时检查存在且非空）\n\n把成品写到这些路径，不要只在回答里贴内容：\n\n");
+        for d in &deliverables {
+            instruction.push_str(&format!("- `{}`\n", d.display()));
         }
     }
     let task = TaskSpec {
@@ -560,6 +597,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
         constraints: json_task.as_ref().and_then(|t| t.constraints.clone()),
         acceptance,
         timeout_seconds: Some(timeout),
+        deliverables,
     };
 
     let config_path = dir.join("config.json");
@@ -590,7 +628,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
             title: status::derive_title(&task.instruction),
             format: format.clone(),
         };
-        return spawn_detached(&dir, &config_path, &task_path, &cancel, &facts);
+        return spawn_detached(&dir, &config_path, &task_path, &cancel, &facts, 1);
     }
     let args = WorkerArgs {
         config: config_path,
@@ -598,6 +636,7 @@ async fn cmd_run(argv: &[String]) -> CmdResult {
         format,
         result: None,
         cancel_file: Some(cancel),
+        attempt_base: 1,
     };
     Ok(crate::worker::run(args).await)
 }
@@ -739,7 +778,14 @@ struct DispatchFacts {
 const DISPATCH_HANDSHAKE: Duration = Duration::from_secs(10);
 const DISPATCH_POLL: Duration = Duration::from_millis(20);
 
-fn spawn_detached(dir: &Path, config: &Path, task: &Path, cancel: &Path, facts: &DispatchFacts) -> CmdResult {
+fn spawn_detached(
+    dir: &Path,
+    config: &Path,
+    task: &Path,
+    cancel: &Path,
+    facts: &DispatchFacts,
+    attempt_base: u32,
+) -> CmdResult {
     let exe = std::env::current_exe().map_err(|e| SpecError::new(code::CONFIG_INVALID, format!("{e}")))?;
     let out = std::fs::File::create(dir.join("console.jsonl")).map_err(io_err(dir))?;
     let err = std::fs::File::create(dir.join("console.err")).map_err(io_err(dir))?;
@@ -752,6 +798,8 @@ fn spawn_detached(dir: &Path, config: &Path, task: &Path, cancel: &Path, facts: 
         .arg(cancel)
         .arg("--format")
         .arg(&facts.format)
+        .arg("--attempt-base")
+        .arg(attempt_base.to_string())
         .stdin(std::process::Stdio::null())
         .stdout(out)
         .stderr(err);
@@ -1101,10 +1149,164 @@ async fn cmd_wait(argv: &[String]) -> CmdResult {
     }
 }
 
-fn cmd_report(argv: &[String]) -> CmdResult {
-    let flags = Flags::parse(argv, &["--config", "--state-root"], &["--json"])?;
+/// 变更流：只在「干到别处了」时打一行，终态或监工死亡退出。
+///
+/// 存在的理由就是用户 2026-12-11 说的那件事：调度者**不知道工人干到哪了**，只好
+/// 反复手动 `status`。轮询本身不贵，贵的是调度者每次都要重新判断「这行和上次一样吗」。
+/// 所以把 diff 放进命令里：它只把变化打出来，`--attention` 还把「卡住 / 在报错 /
+/// 等人决定」提前变成退出，调度者据此只在该看的时候看。
+async fn cmd_watch(argv: &[String]) -> CmdResult {
+    let flags = Flags::parse(
+        argv,
+        &["--config", "--state-root", "--interval", "--timeout"],
+        &["--json", "--attention"],
+    )?;
     let [id] = flags.positional.as_slice() else {
-        return Err(SpecError::new(code::CONFIG_INVALID, "用法：saiku report <id> [--json]"));
+        return Err(SpecError::new(code::CONFIG_INVALID, "用法：saiku watch <id> [--interval 2] [--timeout 2h] [--attention]"));
+    };
+    let root = state_root(&flags);
+    let path = run_dir(&root, id).join(status::STATUS_FILE);
+    let interval = flags.one("--interval").map(parse_duration).transpose()?.unwrap_or(2).max(1);
+    let limit = flags.one("--timeout").map(parse_duration).transpose()?;
+    let want_attention = flags.has("--attention");
+    let json = flags.has("--json");
+    let started = Instant::now();
+    let mut last = String::new();
+    loop {
+        let now = status::now_ms();
+        let Some(st) = status::read(&path) else {
+            println!("{id}  不存在（{}）", path.display());
+            return Ok(EXIT_SPEC_ERROR);
+        };
+        let health = status::health(&st, now);
+        let fingerprint = status::fingerprint(&st, health);
+        if fingerprint != last {
+            last = fingerprint;
+            if json {
+                let mut v = serde_json::to_value(&st).unwrap_or_default();
+                v["health"] = serde_json::json!(health);
+                println!("{v}");
+            } else {
+                println!("{}", status::one_line(&st, health, now));
+            }
+        }
+        let terminal = health == "done" || health == "dead";
+        let needs_attention =
+            want_attention && (health == "stalled" || st.notice.is_some() || st.state == "blocked");
+        if terminal || needs_attention {
+            return Ok(status::exit_code(&st, health));
+        }
+        if limit.is_some_and(|l| started.elapsed() >= Duration::from_secs(l)) {
+            eprintln!("saiku: watch 到时限，任务还在跑；用 `saiku watch {id}` 继续看");
+            return Ok(10);
+        }
+        tokio::time::sleep(Duration::from_secs(interval)).await;
+    }
+}
+
+/// 接着上一次没跑完的任务做。
+///
+/// 与 `run --rerun` 的区别是**不换目录**：旧结论改名为 `result.attempt-<n>.json` 留档，
+/// 状态、事件、worktree、DSH home 都接着用，运行次数从 `attempt + 1` 算起。这样
+/// 「工人断了、调度者重连」只需要一条命令，而且旧记录不会被当作「同一 task_id 重跑」拒掉。
+fn cmd_resume(argv: &[String]) -> CmdResult {
+    let flags = Flags::parse(argv, &["--config", "--state-root"], &[])?;
+    let [id] = flags.positional.as_slice() else {
+        return Err(SpecError::new(code::CONFIG_INVALID, "用法：saiku resume <id>"));
+    };
+    let dir = run_dir(&state_root(&flags), id);
+    let config_path = dir.join("config.json");
+    let task_path = dir.join("task.json");
+    if !config_path.is_file() || !task_path.is_file() {
+        return Err(SpecError::new(
+            code::CONFIG_MISSING,
+            format!("{} 里没有可续跑的任务（缺 config.json 或 task.json）", dir.display()),
+        ));
+    }
+    let Some(st) = status::read(&dir.join(status::STATUS_FILE)) else {
+        return Err(SpecError::new(
+            code::TASK_UNREADABLE,
+            format!("任务 `{id}` 没有状态文件，不知道上次跑到哪 —— 用 `saiku run` 重新派"),
+        ));
+    };
+    let health = status::health(&st, status::now_ms());
+    if health != "done" && health != "dead" {
+        return Err(SpecError::new(
+            code::TASK_ALREADY_SEEN,
+            format!("任务 `{id}` 还在跑（{health}）。要停先 `saiku cancel {id}`；要等用 `saiku watch {id}`"),
+        ));
+    }
+    if st.state == "completed" {
+        return Err(SpecError::new(
+            code::TASK_ALREADY_SEEN,
+            format!("任务 `{id}` 已经完成；重跑请用 `saiku run --rerun`（续跑只接没做完的任务）"),
+        ));
+    }
+    let next_attempt = st.attempt.saturating_add(1);
+    // 监工确认不在时，它拉起的运行时可能还活着（实测：kill -9 监工后 DSH 运行时成孤儿）。
+    // 不收掉就重开，会在同一个 worktree 上得到**两个写者**。
+    if status::supervisor_liveness(&st) == status::Liveness::Gone
+        && let Some(pid) = st.runtime_pid
+    {
+        let termination = saiku_dsh::process::kill_tree_by_pid(pid);
+        let detail = if termination.exited {
+            "已收掉上一次的运行时进程树".to_string()
+        } else {
+            format!("收进程树未确认：{}", termination.detail)
+        };
+        eprintln!("saiku: 上一次的运行时还在（pid {pid}），{detail}");
+    }
+    // 旧结论留档：文件名带 attempt，重复续跑也不会互相覆盖。
+    archive_aside(&dir.join("result.json"), &dir, &format!("result.attempt-{}.json", st.attempt))?;
+    archive_aside(&dir.join(status::STATUS_FILE), &dir, &format!("status.attempt-{}.json", st.attempt))?;
+    // 上一轮可能留着一个取消请求；它不能被新一次运行读到（worker 要求启动时不存在）。
+    let cancel = dir.join("cancel.json");
+    let _ = std::fs::remove_file(&cancel);
+
+    let raw = std::fs::read_to_string(&task_path).map_err(io_err(&task_path))?;
+    let mut task_value: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| SpecError::new(code::TASK_UNREADABLE, format!("task.json 解析失败：{e}")))?;
+    let original = task_value["instruction"].as_str().unwrap_or_default().to_string();
+    let why = st
+        .last_error
+        .as_ref()
+        .map(|e| format!("{}：{}", e.code, status::clip(&e.message, 120)))
+        .unwrap_or_else(|| format!("未写出终态（health={health}）"));
+    task_value["instruction"] = serde_json::json!(format!(
+        "{original}\n\n---\n\n# 续跑（第 {next_attempt} 次）\n\n\
+         上一次运行中断在 `{}`：{why}。工作区里可能已有成果：先 `git status` 与 `git log --oneline -10` \
+         看已完成的部分，接着做剩下的，不要重做已提交的功能块。",
+        st.state
+    ));
+    write_json(&task_path, &task_value)?;
+
+    let facts = DispatchFacts {
+        task_id: id.clone(),
+        workspace: st.workspace.clone(),
+        model: st.model.clone(),
+        assigned_by: st.assigned_by.clone(),
+        title: st.title.clone(),
+        format: "jsonl".into(),
+    };
+    spawn_detached(&dir, &config_path, &task_path, &cancel, &facts, next_attempt)
+}
+
+/// 把旧文件改名留档；不存在就跳过。目标已存在时加时间戳，绝不覆盖。
+fn archive_aside(from: &Path, dir: &Path, name: &str) -> Result<(), SpecError> {
+    if !from.is_file() {
+        return Ok(());
+    }
+    let mut to = dir.join(name);
+    if to.exists() {
+        to = dir.join(format!("{name}.{}", status::now_ms()));
+    }
+    std::fs::rename(from, &to).map_err(io_err(from))
+}
+
+fn cmd_report(argv: &[String]) -> CmdResult {
+    let flags = Flags::parse(argv, &["--config", "--state-root"], &["--json", "--wire"])?;
+    let [id] = flags.positional.as_slice() else {
+        return Err(SpecError::new(code::CONFIG_INVALID, "用法：saiku report <id> [--json|--wire]"));
     };
     let dir = run_dir(&state_root(&flags), id);
     let now = status::now_ms();
@@ -1129,8 +1331,57 @@ fn cmd_report(argv: &[String]) -> CmdResult {
         println!("{raw}");
         return Ok(result.status.exit_code());
     }
+    if flags.has("--wire") {
+        // 一行给调度者模型读。目标 ≤ 240 字节：调度者的日常成本就是这一行。
+        println!("{}", render_wire(&result, st.as_ref(), now));
+        return Ok(result.status.exit_code());
+    }
     print!("{}", render_report(&result, st.as_ref(), &dir, now));
     Ok(result.status.exit_code())
+}
+
+/// `saiku report --wire`：一行、无散文、`k=v` 形状。
+///
+/// 为什么不是 JSON：一行里引号与转义会显著变长，而模型读 `OK key=… | key=…`
+/// 不需要解析器。需要结构化时用 `--json`（那份是完整结果）。
+fn render_wire(r: &TaskResult, st: Option<&StatusFile>, now: u64) -> String {
+    let elapsed = st
+        .map(|s| status::human(if s.terminal == Some(true) { s.heartbeat_at.saturating_sub(s.started_at) } else { now.saturating_sub(s.started_at) } / 1000))
+        .unwrap_or_default();
+    let attempts = st.map(|s| s.attempt).unwrap_or(1);
+    let passed = r.verification.iter().filter(|v| v.outcome == saiku_core::result::VerificationOutcome::Passed).count();
+    let total = r.verification.len();
+    let mut head = format!(
+        "{} {} {} att{} acc={}/{} com={}",
+        r.task_id,
+        r.status.as_str(),
+        elapsed,
+        attempts,
+        passed,
+        total,
+        r.commits.len()
+    );
+    if r.status != TaskStatus::Completed {
+        let code = st
+            .and_then(|s| s.last_error.as_ref())
+            .map(|e| e.code.clone())
+            .or_else(|| r.blockers.first().map(|b| b.code.clone()));
+        if let Some(code) = code {
+            head.push_str(&format!(" code={code} retry={}", u8::from(saiku_core::failure::retryable(&code))));
+        }
+    }
+    match &r.wire {
+        Some(w) => {
+            // 判定词由 Saiku 的终态给，不由工人自报：交付物缺失时 `wire.ok` 仍是
+            // true，这一行必须以 `NO` 开头（实测踩过 `blocked … | OK` 的自相矛盾）。
+            let verdict = if r.status == TaskStatus::Completed { "OK" } else { "NO" };
+            format!("{head} | {verdict} {}", w.to_wire_line().trim_start())
+        }
+        None => {
+            let why = status::clip(r.summary.trim(), 120);
+            format!("{head} | wire=missing why=\"{why}\"")
+        }
+    }
 }
 
 /// 紧凑回报（PRODUCT_PLAN §6.5.5）：事实与模型陈述分开标。目标约 2 KB。
@@ -1581,5 +1832,23 @@ mod tests {
         assert!(dir.exists() && !dir.join("result.json").exists());
         let kept = std::fs::read_dir(root.path().join("runs")).unwrap().count();
         assert_eq!(kept, 2, "旧记录必须保留");
+    }
+
+    /// 判定词取自终态，不取工人的 `wire.ok`：交付物缺失时工人仍可能说 ok，
+    /// 那一行不能自相矛盾成 `blocked … | OK`（2026-12-11 演示时当场看到的）。
+    #[test]
+    fn wire_verdict_follows_the_task_status_not_the_workers_claim() {
+        let mut result = TaskResult::new("t1", TaskStatus::Blocked, "…");
+        result.wire = Some(saiku_core::wire::WireReport {
+            ok: true,
+            did: "改完".into(),
+            ..Default::default()
+        });
+        let line = render_wire(&result, None, 0);
+        assert!(line.contains("| NO "), "{line}");
+
+        result.status = TaskStatus::Completed;
+        let line = render_wire(&result, None, 0);
+        assert!(line.contains("| OK "), "{line}");
     }
 }

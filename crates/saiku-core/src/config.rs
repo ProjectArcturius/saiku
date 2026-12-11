@@ -55,6 +55,9 @@ pub enum RuntimeSpec {
         /// 工人守则文件，进 system prompt（persona 后缀）。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preamble: Option<PathBuf>,
+        /// 模型失败时的备用路由（按顺序试）。物化时由 `saiku run` 解析写入。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        route_fallbacks: Vec<RouteSpec>,
     },
 }
 
@@ -253,6 +256,12 @@ pub struct WorkerConfig {
     /// 模型路由。`dsh-sdk` 必须给出；夹具不需要（夹具不会真的调用模型）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelRoute>,
+    /// 主路由不可用（限流 / 5xx / 网络 / 认不出的模型失败）时依次尝试的路由。
+    ///
+    /// **必须与 `runtime.route_fallbacks` 顺序一致**：一个是给 `initialize` 的路由名，
+    /// 一个是给 patch 的供应商定义，两者按位对应，由 `saiku run` 同时物化。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_fallbacks: Vec<ModelRoute>,
     /// 显式环境变量。未列出的变量不继承给运行时。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,

@@ -38,6 +38,9 @@ pub struct WorkerArgs {
     pub format: String,
     pub result: Option<PathBuf>,
     pub cancel_file: Option<PathBuf>,
+    /// 第一次运行算第几次。`saiku resume` 用它把次数接到上一次后面；
+    /// 普通派工是 1。
+    pub attempt_base: u32,
 }
 
 pub const USAGE: &str = "\
@@ -53,6 +56,7 @@ saiku —— Saiku（DSH 之上的编码 Agent）
       --permission <级别>               readonly | workspace | full（一次划定，运行中不再改）
       --worktree <分支>                 在 workspace 仓上建/复用 git worktree 再跑
       --accept <命令>                   验收命令，可重复；按实际执行记录判定
+      --deliverable <路径>              交件物（相对 workspace），可重复；收尾时检查存在且非空
       --preamble <文件>                 工人守则，进 system prompt
       --model <provider/model>          覆盖配置里的模型
       --effort <级别>                   模型强度（协议里叫 reasoningEffort；opencode 叫 variant，不用那个名）
@@ -65,7 +69,10 @@ saiku —— Saiku（DSH 之上的编码 Agent）
       --rerun                           同 ID 已有结论时重跑（旧记录改名保留）
   saiku status [<id>…|--all] [--json] 每件任务一行；单件时退出码编码状态
   saiku wait <id> [--timeout 30m]     等到终态，打印一行
-  saiku report <id> [--json]          紧凑回报（事实与模型陈述分开）
+  saiku watch <id> [--interval 2]     变更流：状态/活动/计数变了才打一行，终态或监工死亡退出
+      --attention                       卡住、出错中或有待决定事项时也退出（调度者该看一眼了）
+  saiku resume <id>                   接着上一次没跑完的任务做（保留旧结论，次数接着算）
+  saiku report <id> [--json|--wire]   紧凑回报（--wire 是一行给模型读的机器记录）
   saiku usage [--json]                各任务的 token 用量与合计（只有 provider 报告的，无费用）
   saiku logs <id> [--tail N] [--runtime|--console]
   saiku cancel <id>                   请求取消并等待收尾；监工已死时按 runtime_pid 收进程树
@@ -104,7 +111,7 @@ pub fn parse(argv: &[String]) -> SpecResult<Command> {
         return Ok(Command::Tui);
     };
     match first.as_str() {
-        "run" | "status" | "wait" | "report" | "logs" | "cancel" | "usage" | "ls" | "auth" | "ga" | "night" | "dsh" | "runtime" | "config" | "serve" => {
+        "run" | "status" | "wait" | "watch" | "resume" | "report" | "logs" | "cancel" | "usage" | "ls" | "auth" | "ga" | "night" | "dsh" | "runtime" | "config" | "serve" => {
             Ok(Command::Ops(argv.to_vec()))
         }
         "--help" | "-h" | "help" => Ok(Command::Help),
@@ -158,6 +165,7 @@ fn parse_worker(rest: &[String]) -> SpecResult<Command> {
     let mut format = "jsonl".to_string();
     let mut result: Option<PathBuf> = None;
     let mut cancel_file: Option<PathBuf> = None;
+    let mut attempt_base: u32 = 1;
 
     let mut i = 1;
     while i < rest.len() {
@@ -182,6 +190,15 @@ fn parse_worker(rest: &[String]) -> SpecResult<Command> {
             "--cancel-file" => {
                 i += 1;
                 cancel_file = Some(PathBuf::from(value_at(rest, i, "--cancel-file")?));
+            }
+            "--attempt-base" => {
+                i += 1;
+                attempt_base = value_at(rest, i, "--attempt-base")?
+                    .parse()
+                    .map_err(|_| SpecError::new(code::CONFIG_INVALID, "--attempt-base 需要一个正整数"))?;
+                if attempt_base == 0 {
+                    return Err(SpecError::new(code::CONFIG_INVALID, "--attempt-base 至少为 1"));
+                }
             }
             other => {
                 return Err(SpecError::new(
@@ -210,6 +227,7 @@ fn parse_worker(rest: &[String]) -> SpecResult<Command> {
         format,
         result,
         cancel_file,
+        attempt_base,
     }))
 }
 

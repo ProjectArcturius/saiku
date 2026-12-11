@@ -1193,6 +1193,8 @@ fn an_unknown_fixture_scenario_is_refused_with_the_available_list() {
 fn checked_in_fixture_uses_relative_paths() {
     // 这份夹具用相对配置文件解析的路径，验证「相对路径的基准是文件所在目录」。
     let root = repo_root();
+    // 夹具改名后 state_root 是 `target/saiku-worker-state`；清理旧名会让第二次跑撞上
+    // TASK_ALREADY_SEEN。
     let state = root.join("target/saiku-worker-state");
     let _ = std::fs::remove_dir_all(&state);
 
@@ -1222,4 +1224,231 @@ fn checked_in_fixture_uses_relative_paths() {
     assert_eq!(written["status"], "completed");
     assert_eq!(written["task_id"], "offline-fixture-smoke");
     assert_eq!(written["policy"]["agent"], "echo");
+}
+
+// ── 派工循环：watch / report --wire / resume ─────────────────────────────
+
+fn state_root(case: &Case) -> PathBuf {
+    case.dir.path().join("state")
+}
+
+/// 走 `saiku run` 那条生产路径用的用户配置（假内核由 `SAIKU_FIXTURE_SCENARIO` 选）。
+fn fixture_user_config(dir: &Path) -> PathBuf {
+    let config = dir.join("saiku.json");
+    std::fs::write(
+        &config,
+        serde_json::to_string_pretty(&json!({
+            "model": "opencode-go/deepseek-v4.1-flash",
+            "state_root": dir.join("state").display().to_string(),
+            "worker": { "permission": "workspace", "max_attempts": 1, "timeout_seconds": 20 }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    config
+}
+
+fn run_with_fixture(scenario: &str, args: &[&str]) -> std::process::Output {
+    Command::new(binary())
+        .env("SAIKU_FIXTURE_SCENARIO", scenario)
+        .args(args)
+        .output()
+        .expect("运行 saiku")
+}
+
+fn prepare_workspace(dir: &Path) -> String {
+    let ws = dir.join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    ws.display().to_string()
+}
+
+/// 读 `result.json`。
+fn result_json(dir: &Path, id: &str) -> Value {
+    let path = dir.join("state").join("runs").join(id).join("result.json");
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} —— {e}", path.display())))
+        .unwrap()
+}
+
+#[test]
+fn watch_prints_one_line_and_exits_when_the_task_is_terminal() {
+    let case = Case::new("success", json!([]), json!({}));
+    assert_eq!(case.run().code, 0);
+
+    let output = Command::new(binary())
+        .args(["watch", "t1", "--state-root"])
+        .arg(state_root(&case))
+        .output()
+        .expect("运行 watch");
+    assert_eq!(output.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "终态任务只该打一行：{stdout}");
+    assert!(lines[0].contains("completed"), "{stdout}");
+}
+
+#[test]
+fn wire_report_is_one_line_and_says_when_the_contract_block_is_missing() {
+    let case = Case::new("success", json!([]), json!({}));
+    assert_eq!(case.run().code, 0);
+
+    let output = Command::new(binary())
+        .args(["report", "t1", "--wire", "--state-root"])
+        .arg(state_root(&case))
+        .output()
+        .expect("运行 report --wire");
+    assert_eq!(output.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(lines.len(), 1, "--wire 是一行：{stdout}");
+    // 夹具不产出 `<saiku:result>` 块 —— 这一行必须如实说 missing，而不是编一个结论。
+    assert!(lines[0].contains("wire=missing"), "{stdout}");
+    assert!(lines[0].contains("completed"), "{stdout}");
+}
+
+#[test]
+fn resume_refuses_a_completed_task_instead_of_quietly_rerunning_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = prepare_workspace(dir.path());
+    let config = fixture_user_config(dir.path());
+
+    let run = run_with_fixture(
+        "success",
+        &[
+            "run", "离线的活儿", "--id", "done-1", "--by", "test",
+            "--workspace", &workspace, "--config", config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(run.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&run.stderr));
+
+    let output = Command::new(binary())
+        .args(["resume", "done-1", "--config"])
+        .arg(&config)
+        .output()
+        .expect("运行 resume");
+    assert_eq!(output.status.code(), Some(64), "stderr={}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("已经完成"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// 契约块走完整条链路：事件流 → 投影 → `core::wire` → `result.wire` → `report --wire`。
+#[test]
+fn the_wire_block_survives_the_whole_pipeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = prepare_workspace(dir.path());
+    let config = fixture_user_config(dir.path());
+
+    let run = run_with_fixture(
+        "wire",
+        &[
+            "run", "修筛选", "--id", "w1", "--by", "test",
+            "--workspace", &workspace, "--config", config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(run.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&run.stderr));
+
+    let result = result_json(dir.path(), "w1");
+    assert_eq!(result["wire"]["ok"], true, "{result}");
+    assert_eq!(result["wire"]["did"], "修好筛选并补回归测试");
+    assert_eq!(result["wire"]["files"][0], "~src/filter.rs");
+    // summary 被收紧成 did，而不是整段正文。
+    assert_eq!(result["summary"], "修好筛选并补回归测试");
+
+    let output = Command::new(binary())
+        .args(["report", "w1", "--wire", "--config"])
+        .arg(&config)
+        .output()
+        .expect("report --wire");
+    let line = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    assert!(line.starts_with("w1 completed"), "{line}");
+    assert!(line.contains("OK did=\"修好筛选并补回归测试\""), "{line}");
+    assert!(line.contains("tests=cargo test filter=0"), "{line}");
+    assert!(!line.contains("wire=missing"), "{line}");
+}
+
+/// `ask` 非空 = 没做完：即便轮次 completed，也必须按 `blocked` 收尾。
+#[test]
+fn an_ask_in_the_wire_block_is_a_blocked_task_not_a_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = prepare_workspace(dir.path());
+    let config = fixture_user_config(dir.path());
+
+    let run = run_with_fixture(
+        "wire-ask",
+        &[
+            "run", "改到一半", "--id", "w2", "--by", "test",
+            "--workspace", &workspace, "--config", config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(run.status.code(), Some(2), "stderr={}", String::from_utf8_lossy(&run.stderr));
+
+    let result = result_json(dir.path(), "w2");
+    assert_eq!(result["status"], "blocked", "{result}");
+    assert_eq!(result["wire"]["ask"][0], "要不要删旧表");
+    assert!(
+        result["blockers"].as_array().unwrap().iter().any(|b| b["code"] == "WORKER_ASKED"),
+        "{result}"
+    );
+
+    let output = Command::new(binary())
+        .args(["report", "w2", "--wire", "--config"])
+        .arg(&config)
+        .output()
+        .expect("report --wire");
+    let line = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    assert!(line.contains("NO"), "{line}");
+    assert!(line.contains("ask=要不要删旧表"), "{line}");
+}
+
+/// 交件物不在就是没交：正文说一百遍「报告已生成」也不算。
+#[test]
+fn a_missing_deliverable_blocks_the_task_even_when_the_turn_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = prepare_workspace(dir.path());
+    let config = fixture_user_config(dir.path());
+
+    let run = run_with_fixture(
+        "success",
+        &[
+            "run", "写报告", "--id", "d1", "--by", "test",
+            "--deliverable", "docs/report.md",
+            "--workspace", &workspace, "--config", config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(run.status.code(), Some(2), "stderr={}", String::from_utf8_lossy(&run.stderr));
+
+    let result = result_json(dir.path(), "d1");
+    assert_eq!(result["status"], "blocked", "{result}");
+    assert!(
+        result["blockers"].as_array().unwrap().iter().any(|b| b["code"] == "DELIVERABLE_MISSING"),
+        "{result}"
+    );
+    // 路径被记进 artifacts，调度者知道该去哪儿找（以及为什么没找到）。
+    assert!(
+        result["artifacts"].as_array().unwrap().iter().any(|a| a["kind"] == "deliverable"
+            && a["path"].as_str().unwrap().ends_with("docs/report.md")),
+        "{result}"
+    );
+}
+
+#[test]
+fn an_existing_deliverable_keeps_the_task_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = prepare_workspace(dir.path());
+    std::fs::create_dir_all(Path::new(&workspace).join("docs")).unwrap();
+    std::fs::write(Path::new(&workspace).join("docs/report.md"), "# 报告\n内容").unwrap();
+    let config = fixture_user_config(dir.path());
+
+    let run = run_with_fixture(
+        "success",
+        &[
+            "run", "写报告", "--id", "d2", "--by", "test",
+            "--deliverable", "docs/report.md",
+            "--workspace", &workspace, "--config", config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(run.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(result_json(dir.path(), "d2")["status"], "completed");
 }

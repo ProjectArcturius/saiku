@@ -399,6 +399,11 @@ impl AgentRegistry {
             text: def.body.clone(),
         });
         sections.push(self.prompt_section("mode", mode_prompt_name(mode))?);
+        // 工人只交结构化结论，不写人类报告（`core::wire`、`prompts/worker-output.md`）。
+        // 一般模式是给人看的，不加这一段。
+        if scope == PromptScope::Worker {
+            sections.push(self.prompt_section("output", "worker-output")?);
+        }
         // 风格只在个性化那一档进 —— 工人交出去的是结果与证据，风格不影响它们，
         // 而每一段提示词都要花掉上下文（用户 2026-10-14：「人格生效于非 workers 场景」）。
         if scope == PromptScope::Personalized {
@@ -527,12 +532,14 @@ mod tests {
         assert!(worker.has_section("engineering"));
         assert!(worker.has_section("agent"));
         assert!(worker.has_section("mode"));
+        assert!(worker.has_section("output"), "工人要拿 <saiku:result> 契约");
         assert!(!worker.has_section("style"), "工人不带风格");
 
         let personalized = registry
             .compose_system_prompt(PromptScope::Personalized, AgentId::Echo, Mode::Build, None)
             .unwrap();
         assert!(personalized.has_section("style"), "个性化开了才有风格");
+        assert!(!personalized.has_section("output"), "一般模式是给人看的，不塞工人契约");
 
         // 关的时候是**一段都不加**，不是「加得少」。这条要能被程序判定 ——
         // 调用方据此写出空的 personaSuffix。

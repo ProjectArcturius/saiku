@@ -55,6 +55,10 @@ pub enum Scenario {
     /// 轮次以结构化错误收尾：`reason.error = {code:"QUOTA", status:402}`。
     /// 真实会话就是这么写的（`Insufficient Balance`），分类要用结构化字段而不是猜英文。
     Quota,
+    /// 工人按契约交一个 `<saiku:result>` 块（正常结论）。
+    Wire,
+    /// 同一契约块，但带 `ask` —— 用来钉住「问完顺便宣布成功」不算完成。
+    WireAsk,
 }
 
 impl Scenario {
@@ -72,6 +76,8 @@ impl Scenario {
         "failing-acceptance",
         "retry-then-succeed",
         "quota",
+        "wire",
+        "wire-ask",
     ];
 
     pub fn parse(raw: &str) -> Option<Self> {
@@ -89,6 +95,8 @@ impl Scenario {
             "failing-acceptance" => Scenario::FailingAcceptance,
             "retry-then-succeed" => Scenario::RetryThenSucceed,
             "quota" => Scenario::Quota,
+            "wire" => Scenario::Wire,
+            "wire-ask" => Scenario::WireAsk,
             _ => return None,
         })
     }
@@ -108,6 +116,8 @@ impl Scenario {
             Scenario::FailingAcceptance => "failing-acceptance",
             Scenario::RetryThenSucceed => "retry-then-succeed",
             Scenario::Quota => "quota",
+            Scenario::Wire => "wire",
+            Scenario::WireAsk => "wire-ask",
         }
     }
 }
@@ -328,6 +338,21 @@ where
                     "failure":{"message":"Insufficient Balance"}}}}}]}));
             send_event!(writer, seq, json!({"type":"turn/end","turn":1,
                 "reason":{"kind":"error","error":{"message":"Insufficient Balance","code":"QUOTA","status":402}}}));
+        }
+        Scenario::Wire | Scenario::WireAsk => {
+            send_event!(writer, seq, json!({"type":"turn/start","turn":1}));
+            let text = if scenario == Scenario::Wire {
+                // 正常结论：给了字段，没有 ask。
+                r#"<saiku:result>{"ok":true,"did":"修好筛选并补回归测试","files":["~src/filter.rs","+tests/filter.rs"],"tests":["cargo test filter=0"],"next":[],"risk":[],"ask":[]}</saiku:result>"#
+            } else {
+                // 要人决定：块里 ok=false + ask。Saiku 必须把它判 blocked，
+                // 而不是「问完顺便宣布成功」。
+                r#"<saiku:result>{"ok":false,"did":"改到一半，旧表还在","ask":["要不要删旧表"]}</saiku:result>"#
+            };
+            send_event!(writer, seq, json!({"type":"assistant/message","turn":1,"step":1,
+                "message":{"content":[{"type":"text","text":text}]},
+                "usage":{"promptTokens":11,"completionTokens":2,"totalTokens":13}}));
+            send_event!(writer, seq, json!({"type":"turn/end","turn":1,"reason":{"kind":"completed"}}));
         }
     }
 }

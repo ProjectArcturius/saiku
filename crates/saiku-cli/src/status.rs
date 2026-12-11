@@ -482,6 +482,30 @@ pub fn read(path: &Path) -> Option<StatusFile> {
     serde_json::from_str(&raw).ok()
 }
 
+/// 一条状态行是否「变了」。`saiku watch` 只在它变化时打印。
+///
+/// **刻意不含心跳与计时**：它们每秒都在变，把心跳放进来会让 watch 退化成
+/// 每轮都刷一行的轮询，调度者读到的全是噪声。
+pub fn fingerprint(status: &StatusFile, health: &str) -> String {
+    let a = &status.activity;
+    let c = &status.counters;
+    format!(
+        "{health}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        status.state,
+        a.kind,
+        a.name.as_deref().unwrap_or(""),
+        a.summary.as_deref().unwrap_or(""),
+        a.since,
+        c.steps,
+        c.tool_calls,
+        c.tool_errors,
+        c.commits.map(|n| n.to_string()).unwrap_or_default(),
+        status.notice.as_ref().map(|n| n.code.as_str()).unwrap_or(""),
+        status.last_error.as_ref().map(|e| e.code.as_str()).unwrap_or(""),
+        status.attempt,
+    )
+}
+
 /// 派工方替「还没开始就死了的工人」写下的终态。
 ///
 /// **为什么由派工方写**：工人是在预检（读配置、查运行时、取密钥）里死的，而预检
@@ -744,6 +768,24 @@ mod tests {
             s.state = state.into();
             assert_eq!(exit_code(&s, health(&s, NOW)), code, "{state}");
         }
+    }
+
+    #[test]
+    fn fingerprint_ignores_heartbeat_noise_but_not_progress() {
+        let mut s = sample(NOW);
+        let first = fingerprint(&s, "ok");
+        // 心跳与时间戳的变化**不**算变化 —— 否则 watch 每轮都刷一行。
+        s.heartbeat_at = NOW + 10_000;
+        s.progress_at = NOW + 10_000;
+        assert_eq!(fingerprint(&s, "ok"), first);
+        // 换了个工具 / 换了步数才是真的「干到别处了」。
+        s.activity = Activity { kind: "tool".into(), name: Some("edit".into()), summary: Some("src/a.rs".into()), since: NOW };
+        assert_ne!(fingerprint(&s, "ok"), first);
+        // 健康变化也算。
+        let mut t = sample(NOW);
+        assert_ne!(fingerprint(&t, "stalled"), first);
+        t.counters.steps += 1;
+        assert_ne!(fingerprint(&t, "ok"), first);
     }
 
     #[test]

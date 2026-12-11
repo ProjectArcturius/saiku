@@ -140,7 +140,15 @@ pub struct TaskResult {
     pub task_id: String,
     pub status: TaskStatus,
     /// 模型撰写的摘要。**是陈述，不是证据**；判定请看 `verification`。
+    ///
+    /// 工人模式下它被收紧成一句短话：正文里的 `<saiku:result>` 块解析进
+    /// [`TaskResult::wire`]，长篇原文只留在 `final-message.md`（见 `core::wire`）。
     pub summary: String,
+    /// 工人交回的机器可读结论（`<saiku:result>` 块）。缺席 = 没按契约给。
+    ///
+    /// 与 `summary` 分开是有意的：前者是给调度者模型读的结构，后者是兜底的散文。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<crate::wire::WireReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +184,7 @@ impl TaskResult {
             task_id: task_id.to_string(),
             status,
             summary: summary.into(),
+            wire: None,
             session_id: None,
             runtime_version: None,
             runtime_exit_code: None,

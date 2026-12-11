@@ -47,6 +47,14 @@ pub struct TaskSpec {
     pub acceptance: Vec<Acceptance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
+    /// 交付物路径（相对 `workspace`）。省略 = 没有额外交件要求。
+    ///
+    /// 与 `acceptance` 分工：验收回答「做得对不对」，交付物回答「东西在哪」。
+    /// 它**不由模型自报** —— 收尾时 Saiku 检查文件存在且非空，缺了判 `blocked`
+    /// （`DELIVERABLE_MISSING`）。这样「交件报告」是工作区里的一个文件，
+    /// 不是消息里的一段 prose，调度者与用户都能直接打开、diff、归档。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliverables: Vec<PathBuf>,
 }
 
 /// 任务对授权的收紧请求。字段全是可选的：缺席表示「不额外收紧」。

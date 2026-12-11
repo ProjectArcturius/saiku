@@ -115,10 +115,13 @@ pub struct PatchInput<'a> {
     /// 打开内核的内容检索索引（`session/search`）。Web 组合默认是 `never`（关着的），
     /// 交互面要用它做「搜会话内容」，逐次打开；worker 用不到，保持关闭。
     pub session_search: bool,
+    /// 给工人注入 `saiku_report` 工具（`runtime/saiku-report.mjs`）。
+    ///
+    /// 交互会话必须关：那是给人用的，没有「交回结果」这回事。
+    pub tool_report: bool,
     /// 摘掉**会停下来等人**的工具（`ask_user`）。
     ///
-    /// 摘掉"问人"的工具（`tool-ask-user`）。夜班没人答、headless 更没人答，工人会停在
-    /// 一个永远不会有回答的问题上。
+    /// 夜班没人答、headless 更没人答，工人会停在一个永远不会有回答的问题上。
     ///
     /// **不是版本特性**：一度以为 0.2.1 没有这一行、只对 0.2.2 生效，2026-11-13 实测
     /// 0.2.1 的 web profile 里就有（嵌套在工具门控里，顶层 diff 看不到）。现在两个调用方
@@ -239,6 +242,19 @@ pub fn render_patch_with_routes(input: &PatchInput<'_>, extra_routes: &[RouteSpe
         "id": "system-prompt",
         "config": { "personaPrefix": "", "personaSuffix": escape_template(input.persona_suffix) },
     }));
+
+    // 工人回报工具：由本任务目录里的插件提供（patch 与它同目录，相对路径由 loader 锚定）。
+    // 没有它也能跑 —— 提示词里留了 `<saiku:result>` 文本块兜底；有它时契约由执行层兜住：
+    // 参数按 schema 校验、交完结束本轮、之后的工具调用被 guard 拒。
+    if input.tool_report {
+        rows.push(json!({
+            "insert": [{
+                "id": "saiku-report",
+                "name": "./saiku-report.mjs",
+                "config": { "toolName": "saiku_report" },
+            }],
+        }));
+    }
 
     rows.extend(llm_rows(std::iter::once(input.route).chain(extra_routes.iter())));
     serde_json::to_string_pretty(&Value::Array(rows)).unwrap_or_default()
@@ -422,10 +438,60 @@ mod tests {
             persona_suffix: "",
             session_log_upload: false,
             session_search: false,
+            tool_report: false,
             blocking_tools: false,
             guard,
         });
         serde_json::from_str::<Value>(&text).unwrap().as_array().unwrap().clone()
+    }
+
+    /// 工人靠这个工具把契约变成执行层约束；交互会话不该有它。
+    #[test]
+    fn the_report_tool_is_inserted_only_for_workers() {
+        let plan = resolve(
+            "workspace-development",
+            "echo",
+            None,
+            &["."],
+            &["."],
+            true,
+            false,
+            false,
+            Value::Null,
+            None,
+        )
+        .expect("plan");
+        let guard = guard(&plan, Permission::Workspace).expect("guard");
+        let route = pi_route();
+        let with = render_patch(&PatchInput {
+            route: &route,
+            persona_suffix: "",
+            session_log_upload: false,
+            session_search: false,
+            guard: &guard,
+            tool_report: true,
+            blocking_tools: false,
+        });
+        let v: Value = serde_json::from_str(&with).unwrap();
+        let inserted = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|row| row.get("insert"))
+            .expect("tool_report 打开时要插入插件行");
+        assert_eq!(inserted[0]["id"], "saiku-report");
+        assert_eq!(inserted[0]["name"], "./saiku-report.mjs");
+
+        let without = render_patch(&PatchInput {
+            route: &route,
+            persona_suffix: "",
+            session_log_upload: false,
+            session_search: false,
+            guard: &guard,
+            tool_report: false,
+            blocking_tools: false,
+        });
+        assert!(!without.contains("saiku-report"));
     }
 
     /// 取一行；缺了就报错而不是 `Option` —— 断言里到处 `unwrap()` 会把「没写这一行」
@@ -484,6 +550,7 @@ mod tests {
                 persona_suffix: "",
                 session_log_upload: false,
                 session_search: false,
+                tool_report: false,
                 blocking_tools: blocking,
                 guard: &g,
             });
@@ -506,6 +573,7 @@ mod tests {
                 persona_suffix: "",
                 session_log_upload: false,
                 session_search: search,
+                tool_report: false,
                 blocking_tools: false,
                 guard: &g,
             });
@@ -533,6 +601,7 @@ mod tests {
             persona_suffix: "守则 {{x}}",
             session_log_upload: false,
             session_search: false,
+            tool_report: false,
             blocking_tools: false,
             guard: &guard,
         });
@@ -566,6 +635,7 @@ mod tests {
             persona_suffix: "",
             session_log_upload: true,
             session_search: false,
+            tool_report: false,
             blocking_tools: false,
             guard: &guard,
         });

@@ -419,6 +419,8 @@ pub struct ExecutionPlan {
     pub workspace: PathBuf,
     pub policy: EffectivePolicy,
     pub acceptance: Vec<Acceptance>,
+    /// 约定的交付物（相对 `workspace`）。收尾时由 worker 实际检查存在与大小。
+    pub deliverables: Vec<PathBuf>,
     pub timeout_seconds: u64,
 }
 
@@ -611,6 +613,8 @@ impl ExecutionPlan {
             task_id: task.task_id.clone(),
             instruction: task.instruction.clone(),
             workspace: workspace.clone(),
+            acceptance: task.acceptance.clone(),
+            deliverables: task.deliverables.clone(),
             policy: EffectivePolicy {
                 agent: agent_mode.agent,
                 mode: agent_mode.mode,
@@ -623,7 +627,6 @@ impl ExecutionPlan {
                 commit,
                 push,
             },
-            acceptance: task.acceptance.clone(),
             timeout_seconds,
         })
     }

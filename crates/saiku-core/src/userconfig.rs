@@ -130,9 +130,15 @@ pub struct WorkerDefaults {
     /// 等模型时多久没有任何进展算卡死。
     #[serde(default = "defaults::model_idle_seconds")]
     pub model_idle_seconds: u64,
-    /// 单个工具调用跑多久算卡死（长构建是正常的，所以给得宽）。
+    /// 每个工具调用跑多久算卡死（长构建是正常的，所以给得宽）。
     #[serde(default = "defaults::tool_stall_seconds")]
     pub tool_stall_seconds: u64,
+    /// 主模型失败（限流 / 5xx / 网络）时依次换用的路由，写作 `<provider>/<model>`。
+    ///
+    /// 只对**可重试**的失败生效：额度用尽、密钥错、路由名错换哪个供应商都一样
+    /// （§6.5.6 的 retryable 表），这类要由调度者改配置，不该让工人白烧配额。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback_models: Vec<String>,
 }
 
 impl Default for WorkerDefaults {
@@ -145,6 +151,7 @@ impl Default for WorkerDefaults {
             max_attempts: defaults::max_attempts(),
             model_idle_seconds: defaults::model_idle_seconds(),
             tool_stall_seconds: defaults::tool_stall_seconds(),
+            fallback_models: Vec::new(),
         }
     }
 }
@@ -304,7 +311,8 @@ pub fn starter_config() -> String {
     "permission": "workspace",
     "allow_commit": false,
     "timeout_seconds": 14400,
-    "max_attempts": 3
+    "max_attempts": 3,
+    "fallback_models": []
   },
   "env": {}
 }

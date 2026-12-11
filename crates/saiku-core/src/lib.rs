@@ -26,6 +26,7 @@ pub mod result;
 pub mod service;
 pub mod task;
 pub mod userconfig;
+pub mod wire;
 
 /// 当前 schema 版本。任务书、启动配置、事件信封、结果全部共用一个版本号。
 ///

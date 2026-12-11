@@ -5,6 +5,12 @@
   "summary": "离线完成",
   "session_id": "saiku-example-task-1",
   "runtime_version": "saiku-fixture-sdk/fixture",
+  "wire": {
+    "ok": true,
+    "did": "修好筛选并补回归测试",
+    "files": ["~src/filter.rs", "+tests/filter.rs"],
+    "tests": ["cargo test session_filter=0"]
+  },
   "verification": [
     {
       "id": "filter-regression",

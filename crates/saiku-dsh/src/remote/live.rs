@@ -504,6 +504,7 @@ async fn remote_live_a_question_is_answered_through_the_waterfall() {
             session_log_upload: false,
             guard: &guard,
             session_search: false,
+            tool_report: false,
             // **故意不摘** ask_user：这条用例要证明界面真能回答。
             blocking_tools: false,
         },
@@ -639,6 +640,7 @@ async fn remote_live_an_approval_lets_the_tool_run() {
             session_log_upload: false,
             guard: &guard,
             session_search: false,
+            tool_report: false,
             blocking_tools: false,
         },
         &[],
