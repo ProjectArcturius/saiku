@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "ime-probe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "flate2",
  "windows-sys",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "layout-bench"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "fontdue",
  "rustybuzz",
@@ -1161,7 +1161,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saiku-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "saiku-core",
  "saiku-dsh",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "saiku-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "saiku-dsh"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "reqwest",
  "saiku-core",
@@ -1198,14 +1198,14 @@ dependencies = [
 
 [[package]]
 name = "saiku-shell"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows-sys",
 ]
 
 [[package]]
 name = "saiku-tui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crossterm",
  "pulldown-cmark",

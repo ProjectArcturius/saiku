@@ -8,13 +8,13 @@
 
 ## Windows x64
 
-推荐下载 `saiku-1.0.0-windows-x86_64-setup.exe`，双击安装。默认装到
+推荐下载 `saiku-1.1.0-windows-x86_64-setup.exe`，双击安装。默认装到
 `%LOCALAPPDATA%\Programs\Saiku`，只改当前用户的 PATH，无需管理员权限。
 安装后**重新打开终端**，运行 `saiku --version`。也可用 Windows「已安装的应用」卸载；
 卸载只移除程序和安装器添加的 PATH，保留配置、密钥、运行时和会话。
 新安装目录放在用户 PATH 首位，避免继续启动 Cargo 目录中的旧 `saiku`。
 
-ZIP 版：解压 `saiku-1.0.0-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
+ZIP 版：解压 `saiku-1.1.0-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
 卸载时运行安装目录里的 `uninstall.cmd`。也可直接用 `./saiku.exe`，作为便携程序使用。
 不要把它解压到项目目录；两种安装方式选一种，不要混用升级。
 
@@ -54,7 +54,7 @@ Ctrl+P 命令，`/sessions` 恢复会话，`/reconnect` 重连内核，Ctrl+C �
 维护者在 Arch 构建 AUR/deb 与补传资产的步骤见 [LINUX_RELEASE.md](https://github.com/ProjectArcturius/saiku/blob/main/docs/LINUX_RELEASE.md)。
 
 Arch 本地安装：在生成的 AUR 包目录运行 `makepkg -si`。AUR recipe 准备就绪不代表已经发布到 AUR。
-Debian/Ubuntu：在满足 Node.js >=24 的系统里运行 `sudo apt install ./saiku_1.0.0-1_amd64.deb`。
+Debian/Ubuntu：在满足 Node.js >=24 的系统里运行 `sudo apt install ./saiku_1.1.0-1_amd64.deb`。
 deb 必须在 Debian 构建容器中生成，不要直接打包 Arch 的动态链接二进制。
 
 ## 排障与数据位置

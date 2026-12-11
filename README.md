@@ -3,8 +3,8 @@
 > 命令行与产品叫 **Saiku**（`saiku`），桌面 GUI 统称 **Saiku Deck**。早期版本用过的名字已全部废弃：
 > 用户目录、环境变量、crate 名与 C# 命名空间都只剩 `saiku` / `SAIKU_*` / `Saiku.*` 一套。
 
-**1.0.0 发布准备**：[安装](docs/INSTALL.md) · [修复与验收记录](docs/releases/v1.0.0.md) ·
-[Arch 上构建 AUR/deb 与补传 Linux 资产](docs/LINUX_RELEASE.md)。本版范围是 TUI + headless；Linux 本轮尚未构建，桌面 GUI 继续冻结。
+**1.1.0（草案）**：[安装](docs/INSTALL.md) · [发布说明](docs/releases/v1.1.0.md) · [派工器定义](docs/DISPATCH.md) ·
+[Arch 上构建 AUR/deb 与补传 Linux 资产](docs/LINUX_RELEASE.md)。本版把主线收窄为派工器（CLI + skill）；TUI/GUI 迁往 `saikudeck` 仓库（暂缓）。
 
 基于 DeepSeek Harness（DSH）的编码 Agent 产品，目标分为两部分：
 

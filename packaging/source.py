@@ -11,12 +11,14 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=True)
-version = '1.0.0'
+version = '1.1.0'
 names = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode('utf-8').split('\0'))
 # Explicit additions only: never scoop up an untracked user's config, key or task state.
-for folder in ['packaging', 'docs']:
+for folder in ['packaging', 'docs', 'skills']:
     names.update(p.relative_to(root).as_posix() for p in (root / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
 names.add('crates/saiku-dsh/src/remote/daily.rs')
+# 工人回报插件由 `include_str!` 编进二进制；它必须在源码包里，否则从源码构建会失败。
+names.add('runtime/saiku-report.mjs')
 archive = out / f'saiku-{version}-source.tar.gz'
 with tarfile.open(archive, 'w:gz') as tar:
     for name in sorted(names - {''}):
@@ -41,3 +43,12 @@ aur_archive = out / f'saiku-{version}-aur.tar.gz'
 aur_sha = hashlib.sha256(aur_archive.read_bytes()).hexdigest()
 (out / 'SHA256SUMS-source.txt').write_text(f'{sha}  {archive.name}\n{aur_sha}  {aur_archive.name}\n', encoding='ascii')
 print(f'{archive.name} sha256={sha}')
+
+# A standalone skill lets dispatchers install it without unpacking the product source.
+skill_archive = out / f'saiku-{version}-dispatch-skill.tar.gz'
+with tarfile.open(skill_archive, 'w:gz') as tar:
+    tar.add(root / 'skills/saiku-dispatch/SKILL.md', arcname='saiku-dispatch/SKILL.md')
+    tar.add(root / 'LICENSE', arcname='saiku-dispatch/LICENSE')
+skill_sha = hashlib.sha256(skill_archive.read_bytes()).hexdigest()
+(out / 'SHA256SUMS-skills.txt').write_text(f'{skill_sha}  {skill_archive.name}\n', encoding='ascii')
+print(f'{skill_archive.name} sha256={skill_sha}')
