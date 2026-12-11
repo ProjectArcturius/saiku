@@ -301,7 +301,7 @@ NO    明确不要做的事
 - `worker.fallback_models`（派工前校验 + 可重试失败换路由）；
 - `attempt_base`（`resume` 的次数衔接）；
 - 夹具场景 `wire` / `wire-ask`，端到端覆盖「块 → 投影 → wire → report」与 `ask → blocked`；
-- 测试：core 92 · 契约 7 · dsh 113 · cli 单测 55 · cli 端到端 51，全绿。
+- 测试：core 108 · 契约 7 · dsh 128 · cli 单测 62 · cli 端到端 51，全绿。
 
 未做 / 未验证：
 
