@@ -6,7 +6,26 @@
 **沿用旧名的有三类**：内部 crate（`arc-deck-*`）、C# 命名空间与 UWP 包标识（`ArcDeck.*`、AppService `arcdeck.host`）、
 带日期的历史记录与本机磁盘路径（`D:\arcdeck\…`）—— 前两者不对用户可见，改了只是徒增风险；后者是当时的事实。
 
-## 当前产品方向（2026-10-14 定型）
+## 当前产品方向（2026-12-11 重置）
+
+**Saiku 是派工器**：Rust CLI 核心 + 给调度者 Agent 用的 skill。定义、循环、工人回报契约与
+DSH 多 agent 的取舍见 [docs/DISPATCH.md](docs/DISPATCH.md)。本文下方所有 GUI / harness 套壳
+的内容**不再属于本仓的方向**：TUI 与 GUI 迁往独立仓库 `saikudeck`（引用 saiku 的核心，
+提供 TUI 与 GUI 两种方案，进度暂缓）；main 只做派工器，旧代码暂留，待迁移时再动。
+
+- 派工：`saiku run … --detach`；盯工用 `saiku watch <id> --attention`（变更流，不是手搓轮询）；
+  收工先读 `saiku report <id> --wire`（一行），要细节再读完整 report。
+- 工人**不写报告**：默认调用 `saiku_report` 工具（Saiku 给每个工人任务注入的薄插件：
+  schema 校验、交完立即结束本轮、之后的工具调用被 guard 拒）；工具不可用时才交
+  `<saiku:result>` 文本块。两种形式都由 Saiku 解析成 `result.wire`；问题进 `ask`，
+  `ask` 非空即判 blocked。
+- fallback 三层：DSH 请求级重试 → 同路由重跑（卡死 / DSML）→ 换路由（只对可重试的模型失败，
+  `worker.fallback_models`）。额度/密钥/路由名错不换路由。
+- 断线：调度者断了工人照跑（独立进程组）；工人断了用 `saiku resume <id>` 接着做
+  （旧结论留档、attempt 接着算），不是 exactly-once。
+- 验收与证据永远由 Saiku 采集；`completed` 只表示内核正常结束 + 验收全过。
+
+## 当前产品方向（2026-10-14 定型 · 历史）
 
 需求、架构与 roadmap 的入口：[docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md)，先读它的 §0。
 此刻的状态、仓外的东西与换机器步骤：[docs/STATE_2026-10-14.md](docs/STATE_2026-10-14.md)。
