@@ -1,13 +1,13 @@
-# Saiku —— 产品分两部分
+# Saiku —— 派工器核心
 #
-#   crates/saiku-core  Rust 共用产品模型（任务/配置/结果/事件/Agent/授权）
+#   crates/saiku-core  Rust 共用产品模型（任务/配置/结果/事件/Agent/授权/模型信息库）
 #   crates/saiku-dsh   DSH 适配与假 SDK 对端
-#   crates/saiku-cli   headless worker 命令
-#   crates/saiku-tui   终端呈现（由同一个 saiku 的无参数入口启动）
-#   kanesumi/             早期自绘 GUI（已暂停新增功能，见 docs/PRODUCT_PLAN.md §4.2）
-#   uwp/                  Windows GUI（C# + WinUI 2，MSBuild 管，不在本 workspace）
+#   crates/saiku-cli   headless worker / 调度 CLI
 #
-# 跨 crate 依赖方向：core → dsh → cli、core → tui → cli；呈现层不自建 DSH 客户端。
+# TUI 与 GUI 已迁往独立仓库 saikudeck；本仓不再包含 saiku-tui、kanesumi、uwp
+# 或旧 C# 协议层，也不再由无参数启动进入交互界面。
+#
+# 跨 crate 依赖方向：core → dsh → cli。
 
 [workspace]
 resolver = "2"
@@ -15,27 +15,16 @@ members = [
     "crates/saiku-core",
     "crates/saiku-dsh",
     "crates/saiku-cli",
-    "crates/saiku-tui",
-    "kanesumi/crates/saiku-shell",
-    "kanesumi/probes/ime-probe",
-    "kanesumi/probes/layout-bench",
 ]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Takahashi Rinta <mc1586182829@outlook.com>"]
 repository = "https://github.com/ProjectArcturius/saiku"
 
 [workspace.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Gdi",
-    "Win32_System_LibraryLoader",
-    "Win32_UI_Input_Ime",
-    "Win32_UI_WindowsAndMessaging",
-] }
 
 # ── Saiku 产品 crate（core / dsh / cli）───────────────────────────────
 #

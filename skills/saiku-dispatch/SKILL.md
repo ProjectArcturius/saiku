@@ -47,13 +47,47 @@ saiku auth ls          # 只列名字，不读、不打印 auth.json
 
 | 参数 | 来源 | 注意 |
 |---|---|---|
-| `--model` | 用户指定，或 `saiku.json` 的 `model` | 写作 `<provider>/<model>`，按第一个 `/` 切 |
+| `--model` | 用户指定，或 `saiku.json` 的 `model`；都没给就先查 `saiku model recommend` | 写作 `<provider>/<model>`，按第一个 `/` 切 |
 | `--effort` | 用户指定，或配置的 `effort` | 产品名叫 effort（不是 variant） |
 | `--permission` | 用户授权的级别 | `readonly` / `workspace` / `full`；`confirm` 在 headless 会被拒 |
 | `--worktree` | 用户要隔离时 | 提交必须配 `--permission full`（worktree 的 `.git` 指向主仓） |
 | `--accept` | 必填，可重复 | 按**实际执行记录**判定；没有它 completed 只表示内核正常结束 |
 | `--deliverable` | 有交件物时，可重复 | 相对 workspace 的路径；收尾时 Saiku 检查存在且非空 |
 | `--by` | 你或上级 | 只记派工关系，不进授权 |
+
+### 2.1b 选模型：先查模型信息库，别凭记忆猜
+
+`saiku` 内置一份模型库（价目、上下文、模态、benchmark、effort 甜点区与场景适配）。
+用户已经指定 `--model` 时**服从用户**；没指定时，按场景查：
+
+```bash
+saiku model recommend bulk --json          # 走量：候选、fit、推荐 effort、可用路由
+saiku model recommend hard --json          # 复杂长程
+saiku model recommend vision --need vision # 读图/视频；--need 是硬过滤
+saiku model show deepseek/deepseek-v4.1-flash
+saiku model list --family deepseek
+```
+
+先看 `recommend` 的 `candidates`，再确认本机有对应 provider 的凭据
+（`saiku auth ls` 或 `saiku.json` 的 `provider` 块）。候选里的 `routes` 只是
+**该模型可能的路由**，不是本机一定已配置；没有凭据就问用户，或换同场景的下一个候选，
+**不要悄悄改用户指定的模型**。
+
+常用取舍（细节以 `saiku model show` 为准）：
+
+| 场景 | 首选 | 说明 |
+|---|---|---|
+| `bulk` 走量 / 重复任务 | `deepseek/deepseek-v4.1-flash` @ `high` | 用户经验：agent 能力强、适合走量；说话不好听，**不要**让它写用户可见文案 |
+| `hard` 难题 / 长程 | `anthropic/claude-opus-5.5` 或 `anthropic/claude-fable-5.2` @ `high`/`xhigh`；`moonshot/kimi-k3.1-pro` @ `max` | 先看 `recommend hard`；复杂开放任务不要硬用走量模型 |
+| `vision` 读图/视频 | `google/gemini-4-neon`、`zai/glm-5.4`、`deepseek/deepseek-v4.1-flash` | 用 `--need vision` 过滤；别选纯文本模型 |
+| `writing` 用户可见文案 | `anthropic/claude-sonnet-5.5` 或 `claude-opus-5.5` | DeepSeek V4.1 Flash 的 `writing` fit 低；调度者自己写最终说明 |
+| `cheap` 成本优先 | `deepseek/deepseek-v4.1-flash` @ `high`、`zai/glm-5.3-flash`、`anthropic/claude-haiku-5.5` @ `low`/`medium` | 先看 `recommend cheap` |
+
+- **effort 不是越高越好**：`recommend` 返回的 `effort` 是该场景的甜点；难任务再上
+  `max`/`xhigh`，走量别默认拉满。
+- `status=legacy`/`retired` 的模型不会被 `recommend` 推荐；新任务不要用。
+- benchmark 与价目带来源和日期；`saiku model show <id>` 里的 `sources` 能回答
+  「这个数字谁报的、什么时候」。模型库更新后以 `saiku model` 的输出为准。
 
 ### 2.2 任务书：紧凑模板，不写散文
 
@@ -74,7 +108,7 @@ NO     明确不要做的事（不重构、不改依赖、不提交…）
 ```bash
 saiku run /abs/task.md --id fix-parser --by claude \
   --workspace /abs/repo --permission full --worktree dsh/fix-parser \
-  --model opencode-go/deepseek-v4.1-flash --effort high \
+  --model deepseek/deepseek-flash --effort high \
   --accept "cargo test -p parser" --timeout 2h --detach
 ```
 

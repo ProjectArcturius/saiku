@@ -15,11 +15,11 @@ mod args;
 mod cancel;
 mod commands;
 mod dsh_cmd;
+mod model_cmd;
 mod night;
 mod report;
 mod serve;
 mod status;
-mod tui;
 mod worker;
 
 use std::process::ExitCode;
@@ -37,7 +37,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    if matches!(command, args::Command::Tui | args::Command::Ops(_) | args::Command::WorkerRun(_)) {
+    if matches!(command, args::Command::Ops(_) | args::Command::WorkerRun(_)) {
         if let Err(message) = migrate_legacy_dirs() {
             eprintln!("saiku: {message}");
             return ExitCode::from(EXIT_SPEC_ERROR as u8);
@@ -52,9 +52,6 @@ async fn main() -> ExitCode {
         args::Command::Version => {
             println!("saiku {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
-        }
-        args::Command::Tui => {
-            ExitCode::from(tui::run().await as u8)
         }
         // 退出码都在 u8 范围内（0..=5、10、11 与 64）。
         args::Command::Ops(argv) => ExitCode::from(commands::dispatch(&argv).await as u8),

@@ -1,0 +1,1947 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-18",
+  "scenarios": {
+    "bulk": "高并发、可拆、重复或走量任务",
+    "coding": "常规编码、修 bug、单仓实现",
+    "hard": "复杂架构、跨文件长程、难题",
+    "vision": "读图、截图、视频或多模态输入",
+    "cheap": "成本优先，能接受能力下降",
+    "writing": "面向用户的文案、说明与润色",
+    "research": "调研、资料整合、长文分析",
+    "fast": "低延迟、快速迭代",
+    "agent": "多步工具调用、自治执行",
+    "long_context": "超长上下文、大仓或长文档"
+  },
+  "notes": [
+    "价目与 benchmark 是 2026-12-18 从公开来源摘录的快照，不保证持续有效；每条都带 source / as_of。",
+    "dispatch.fit.score 是派工建议（1–5），不是 benchmark 分数；用户体感单独标 kind=user-experience。",
+    "同一模型可能有多条路由；先确认本机 saiku.json 里有对应 provider 和密钥，再写进 --model。"
+  ],
+  "models": [
+    {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "family": "deepseek",
+      "name": "DeepSeek V4.1 Flash (1214)",
+      "aliases": [
+        "deepseek-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4-flash",
+        "DeepSeek V4.1 Flash"
+      ],
+      "status": "current",
+      "released": "2026-12-14",
+      "context_window": 1000000,
+      "max_output": 384000,
+      "modalities": {
+        "input": ["text", "image"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "max"],
+        "default": "high",
+        "sweet_spot": "high",
+        "notes": [
+          "用户经验（2026-12-18）：说话不好听，但 agent 能力强；适合走量，开 high effort。",
+          "`high` 是走量甜点；更难的任务再上 `max`，不是默认拉满。"
+        ],
+        "by_effort": {
+          "low": {
+            "best_for": ["fast", "cheap"],
+            "avoid_for": ["hard", "long_context"],
+            "notes": ["轻量、快；长程 agent 任务容易浅尝辄止。"]
+          },
+          "medium": {
+            "best_for": ["coding"],
+            "notes": ["中间档；延迟敏感时可用，否则不如 high 划算。"]
+          },
+          "high": {
+            "best_for": ["bulk", "coding", "agent", "vision", "long_context"],
+            "notes": ["用户经验：走量甜点区；agent 能力强，输出风格交给 worker 契约约束。"]
+          },
+          "max": {
+            "best_for": ["hard"],
+            "notes": ["极难任务再加；更费 token、更慢。"]
+          }
+        },
+        "by_scenario": {
+          "bulk": {
+            "effort": "high",
+            "notes": ["首选走量档：用户经验，agent 能力强，成本低。"]
+          },
+          "coding": { "effort": "high" },
+          "hard": {
+            "effort": "max",
+            "notes": ["与领先闭源仍有差距；极难任务可换 Claude/Kimi，或 max 多试一轮。"]
+          },
+          "vision": {
+            "effort": "high",
+            "notes": ["官方原生视觉理解。"]
+          },
+          "cheap": { "effort": "high" },
+          "writing": {
+            "effort": "high",
+            "notes": ["不建议用它写用户可见文案；用户经验是「说话不好听」。"]
+          },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "deepseek",
+          "currency": "USD",
+          "input": 0.3,
+          "cached_input": 0.006,
+          "output": 1.2,
+          "as_of": "2026-12-18",
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "notes": ["高峰价；高峰为 UTC 01:00–04:00 与 06:00–10:00 的工作日。"]
+        },
+        {
+          "provider": "deepseek",
+          "currency": "USD",
+          "input": 0.15,
+          "cached_input": 0.003,
+          "output": 0.6,
+          "as_of": "2026-12-18",
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "notes": ["非高峰价；其余时段（含周末与法定节假日）为半价。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Terminal-Bench 4.1",
+          "score": 61.1,
+          "unit": "%",
+          "harness": "官方评测",
+          "date": "2026-12-14",
+          "source": "https://api-docs.deepseek.com/news/news261214/"
+        },
+        {
+          "name": "SWE-sweep",
+          "score": 13.1,
+          "unit": "%",
+          "harness": "官方评测",
+          "date": "2026-12-14",
+          "source": "https://api-docs.deepseek.com/news/news261214/",
+          "notes": ["不同 agent harness 的 SWE 成绩差异很大，和 Gemini 的 Antigravity 分数不能直接横比。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "deepseek",
+          "model": "deepseek-flash",
+          "note": "官方 API 当前模型名，走 DSH 的 deepseek-official 适配"
+        },
+        {
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "note": "OpenCode Go 网关；本机凭据可能过期，派工前用 saiku auth ls 核对"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": {
+            "score": 5,
+            "effort": "high",
+            "note": "用户经验首选走量；只让它交结构化结论，不让它写用户文案"
+          },
+          "coding": { "score": 4, "effort": "high" },
+          "hard": { "score": 2, "effort": "max", "note": "官方也承认与领先闭源有差距" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 5, "effort": "high" },
+          "writing": { "score": 1, "effort": "high", "note": "用户评价说话不好听；前台文案避开" },
+          "research": { "score": 3, "effort": "high" },
+          "fast": { "score": 4, "effort": "low" },
+          "agent": { "score": 5, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "avoid": ["writing"],
+        "tags": ["bulk", "agent-first", "vision", "cheap", "long-context", "verbose", "terse"],
+        "notes": [
+          "用户经验：把它当工人，不当前台文案；开 high effort，复杂任务再上 max。",
+          "2026-12-18 记录：v4.1-flash 的最新版本是 1214；官方公告称全面增强 agent 能力。"
+        ]
+      },
+      "style": {
+        "tone": "直接、生硬；用户评价『说话不好听』",
+        "verbosity": "偏长",
+        "notes": ["面向人的说明由调度者写；worker 只交 wire 结构化字段。"]
+      },
+      "sources": [
+        {
+          "title": "DeepSeek Models & Pricing",
+          "url": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "DeepSeek-V4.1-Flash-1214: More Autonomy, Less Effort",
+          "url": "https://api-docs.deepseek.com/news/news261214/",
+          "date": "2026-12-14",
+          "kind": "official"
+        },
+        {
+          "title": "DeepSeek-V4.1-Flash: Smarter, Faster, More Efficient",
+          "url": "https://api-docs.deepseek.com/news/news260910/",
+          "date": "2026-09-10",
+          "kind": "official"
+        },
+        {
+          "title": "用户经验（2026-12-18）：说话不好听但 agent 能力强，适合走量，开 high effort",
+          "kind": "user-experience"
+        }
+      ],
+      "notes": [
+        "官方支持 thinking 模式；不同路由默认 effort 可能不同，派工时显式给 --effort。",
+        "原生多模态视觉理解；1M 上下文、最大输出 384K。"
+      ]
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro",
+      "family": "deepseek",
+      "name": "DeepSeek V4 Pro (0813)",
+      "aliases": ["deepseek-v4-pro", "DeepSeek V4 Pro"],
+      "status": "legacy",
+      "released": "2026-08-13",
+      "context_window": 1000000,
+      "max_output": 384000,
+      "modalities": {
+        "input": ["text"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "max"],
+        "default": "high",
+        "sweet_spot": "high",
+        "by_effort": {
+          "high": { "best_for": ["coding"], "notes": ["旧旗舰；新任务优先 V4.1 Flash。"] }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "deepseek",
+          "currency": "USD",
+          "input": 1.32,
+          "cached_input": 0.044,
+          "output": 3.96,
+          "as_of": "2026-12-18",
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "notes": ["高峰价；官方公告称 V4-Pro 正在逐步下线，新请求可能路由到 V4.1 Flash。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "deepseek",
+          "model": "deepseek-v4-pro",
+          "note": "历史路由；新任务不要选"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 2, "effort": "high" },
+          "coding": { "score": 3, "effort": "high" },
+          "hard": { "score": 3, "effort": "max" },
+          "vision": { "score": 1, "effort": "high", "note": "官方明确不支持视觉" },
+          "cheap": { "score": 2, "effort": "high" },
+          "writing": { "score": 2, "effort": "high" },
+          "research": { "score": 3, "effort": "high" },
+          "fast": { "score": 2, "effort": "low" },
+          "agent": { "score": 2, "effort": "high" },
+          "long_context": { "score": 4, "effort": "high" }
+        },
+        "avoid": ["vision", "bulk"],
+        "tags": ["legacy", "text-only"],
+        "notes": ["官方公告：V4-Pro 正被 V4.1 Flash 取代，仅作历史记录。"]
+      },
+      "sources": [
+        {
+          "title": "DeepSeek Models & Pricing",
+          "url": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "DeepSeek-V4.1-Flash: Smarter, Faster, More Efficient",
+          "url": "https://api-docs.deepseek.com/news/news260910/",
+          "date": "2026-09-10",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "google/gemini-4-neon",
+      "family": "google",
+      "name": "Gemini 4 Neon",
+      "aliases": ["gemini-4-neon", "Gemini 4 Neon"],
+      "status": "current",
+      "released": "2026-11-19",
+      "context_window": 1048576,
+      "max_output": 65536,
+      "modalities": {
+        "input": ["text", "image", "audio", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh"],
+        "default": "high",
+        "sweet_spot": "high",
+        "notes": [
+          "Neon 的思考等级是 low / medium / high / xhigh；high 为默认。",
+          "xhigh 留给深推理工作负载。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "cheap"], "notes": ["最快档；简单任务。"] },
+          "medium": { "best_for": ["coding", "research"], "notes": ["平衡档。"] },
+          "high": { "best_for": ["coding", "hard", "agent", "vision"], "notes": ["默认；复杂编码与 agent 的甜点区。"] },
+          "xhigh": { "best_for": ["hard", "research"], "notes": ["深推理工作负载；更慢更贵。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "medium", "notes": ["走量建议降一档；Neon 的成本高于 Flash/Hydrogen。"] },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "xhigh" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "google",
+          "currency": "USD",
+          "input": 3.0,
+          "cached_input": 0.15,
+          "output": 15.0,
+          "as_of": "2026-12-18",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing",
+          "notes": ["官方发布价；缓存输入为 95% 折扣。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Artificial Analysis Coding Agent Index",
+          "score": 58.6,
+          "unit": "points",
+          "harness": "Google 发布数据",
+          "date": "2026-11-19",
+          "source": "https://deepmind.google/models/model-cards/gemini-4-neon/",
+          "notes": ["Google 称排名第一；这是发布方自报。"]
+        },
+        {
+          "name": "Terminal-Bench 4.1",
+          "score": 65.2,
+          "unit": "%",
+          "harness": "Google 发布数据",
+          "date": "2026-11-19",
+          "source": "https://deepmind.google/models/model-cards/gemini-4-neon/"
+        },
+        {
+          "name": "CursorBench 4.1",
+          "score": 65.4,
+          "unit": "%",
+          "harness": "Google 发布数据",
+          "date": "2026-11-19",
+          "source": "https://deepmind.google/models/model-cards/gemini-4-neon/"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "google",
+          "model": "gemini-4-neon",
+          "note": "模型 id；provider 名以本机 saiku.json 为准"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 3, "effort": "medium" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 5, "effort": "xhigh" },
+          "vision": { "score": 5, "effort": "high" },
+          "cheap": { "score": 2, "effort": "low" },
+          "writing": { "score": 4, "effort": "medium" },
+          "research": { "score": 5, "effort": "high" },
+          "fast": { "score": 3, "effort": "low" },
+          "agent": { "score": 5, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["frontier", "coding", "agent", "multimodal", "long-context"],
+        "notes": [
+          "Google 把它定位为复杂编码与研究的旗舰；成本高于 Hydrogen/Flash。",
+          "与 Hydrogen 搭配时：Neon 负责复杂协调，Hydrogen 负责高并发执行。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Gemini 4 Neon model card",
+          "url": "https://deepmind.google/models/model-cards/gemini-4-neon/",
+          "date": "2026-11-18",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini API pricing",
+          "url": "https://ai.google.dev/gemini-api/docs/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini 4 Neon guide (Google Cloud)",
+          "url": "https://docs.cloud.google.com/gemini/platform/models/gemini/4-neon",
+          "date": "2026-12-11",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "google/gemini-4-argon",
+      "family": "google",
+      "name": "Gemini 4 Argon",
+      "aliases": ["gemini-4-argon", "Gemini 4 Argon"],
+      "status": "current",
+      "released": "2026-10",
+      "context_window": 1048576,
+      "max_output": 1048576,
+      "modalities": {
+        "input": ["text", "image", "audio", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high"],
+        "default": "medium",
+        "sweet_spot": "medium",
+        "notes": [
+          "Argon 支持低/中/高三档思考强度，medium 为默认。",
+          "统一 1M 输入输出窗口；长解码可到 1M 减去输入。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "cheap"] },
+          "medium": { "best_for": ["coding", "agent", "research"], "notes": ["默认；多数复杂编码与 agent 任务的起点。"] },
+          "high": { "best_for": ["hard"], "notes": ["最难问题再加；更慢更贵。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low", "notes": ["走量不划算：单价高、适合难题。"] },
+          "coding": { "effort": "medium" },
+          "hard": { "effort": "high" },
+          "vision": { "effort": "medium" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "medium" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "medium" },
+          "long_context": { "effort": "medium" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "google",
+          "currency": "USD",
+          "input": 4.0,
+          "cached_input": 0.2,
+          "output": 20.0,
+          "as_of": "2026-12-18",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing",
+          "notes": [
+            "2026-11-30 前为导入期 $2/$10；此后按 $4/$20。",
+            "缓存输入 95% 折扣。"
+          ]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "google",
+          "model": "gemini-4-argon",
+          "note": "模型 id；provider 名以本机 saiku.json 为准"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 2, "effort": "low" },
+          "coding": { "score": 5, "effort": "medium" },
+          "hard": { "score": 5, "effort": "high" },
+          "vision": { "score": 5, "effort": "medium" },
+          "cheap": { "score": 1, "effort": "low" },
+          "writing": { "score": 4, "effort": "medium" },
+          "research": { "score": 5, "effort": "medium" },
+          "fast": { "score": 2, "effort": "low" },
+          "agent": { "score": 5, "effort": "medium" },
+          "long_context": { "score": 5, "effort": "medium" }
+        },
+        "tags": ["frontier", "coding", "long-context", "multimodal"],
+        "notes": [
+          "适合最棘手的软件工程、知识工作与网络安全任务；走量昂贵。",
+          "支持统一 1M 输入输出窗口，长解码适合多文件 diff 与长报告。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Gemini 4 Argon model card",
+          "url": "https://deepmind.google/models/model-cards/gemini-4-argon/",
+          "kind": "official"
+        },
+        {
+          "title": "Introducing Gemini 4 Argon",
+          "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-argon/",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini API pricing",
+          "url": "https://ai.google.dev/gemini-api/docs/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "google/gemini-4-hydrogen",
+      "family": "google",
+      "name": "Gemini 4 Hydrogen",
+      "aliases": ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+      "status": "current",
+      "released": "2026-11-12",
+      "context_window": 1048576,
+      "max_output": 1048576,
+      "modalities": {
+        "input": ["text", "image", "audio", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh"],
+        "default": "medium",
+        "sweet_spot": "medium",
+        "notes": [
+          "四个思考层级；默认 medium。",
+          "Google 定位为多模型工作流里的高并发执行者，Neon 负责复杂协调。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "cheap", "bulk"] },
+          "medium": { "best_for": ["coding", "agent", "vision"], "notes": ["默认；日常执行。"] },
+          "high": { "best_for": ["hard"], "notes": ["难任务再加。"] },
+          "xhigh": { "best_for": ["hard", "research"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low" },
+          "coding": { "effort": "medium" },
+          "hard": { "effort": "high" },
+          "vision": { "effort": "medium" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "medium" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "medium" },
+          "long_context": { "effort": "medium" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "google",
+          "currency": "USD",
+          "input": 1.5,
+          "output": 7.5,
+          "as_of": "2026-12-18",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing",
+          "notes": ["整个 1M 上下文窗口统一计价，不按长度分档。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "google",
+          "model": "gemini-4-hydrogen",
+          "note": "模型 id；provider 名以本机 saiku.json 为准"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 5, "effort": "medium", "note": "Google 的定位就是高并发执行；与 Neon 搭配" },
+          "coding": { "score": 4, "effort": "medium" },
+          "hard": { "score": 3, "effort": "high" },
+          "vision": { "score": 5, "effort": "medium" },
+          "cheap": { "score": 4, "effort": "low" },
+          "writing": { "score": 4, "effort": "medium" },
+          "research": { "score": 4, "effort": "medium" },
+          "fast": { "score": 5, "effort": "low" },
+          "agent": { "score": 4, "effort": "medium" },
+          "long_context": { "score": 5, "effort": "medium" }
+        },
+        "tags": ["bulk", "fast", "multimodal", "long-context", "execution"],
+        "notes": [
+          "高并发执行位；难题先派给 Neon/Opus/Fable，再让 Hydrogen 跑批量。",
+          "原生 1M 输入与最高 1M 输出，适合文档/表格/音视频到结构化交付。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Gemini 4 Hydrogen model card",
+          "url": "https://deepmind.google/models/model-cards/gemini-4-hydrogen/",
+          "date": "2026-11-12",
+          "kind": "official"
+        },
+        {
+          "title": "Introducing Gemini 4 Hydrogen",
+          "url": "https://blog.google/intl/en-in/products/introducing-gemini-4-hydrogen/",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini API pricing",
+          "url": "https://ai.google.dev/gemini-api/docs/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "google/gemini-3.8-flash",
+      "family": "google",
+      "name": "Gemini 3.8 Flash",
+      "aliases": ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+      "status": "current",
+      "released": "2026-09-02",
+      "context_window": 1048576,
+      "modalities": {
+        "input": ["text", "image", "audio", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high"],
+        "default": "high",
+        "sweet_spot": "high",
+        "by_effort": {
+          "low": { "best_for": ["fast", "cheap"] },
+          "medium": { "best_for": ["bulk"] },
+          "high": { "best_for": ["coding", "vision"], "notes": ["默认；这个价位的编码主力档。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "medium" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "high", "notes": ["复杂长程不如 4 系；用来做子任务更合适。"] },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "medium" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "medium" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "medium" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "google",
+          "currency": "USD",
+          "input": 0.75,
+          "output": 3.75,
+          "as_of": "2026-12-18",
+          "source": "https://ai.google.dev/gemini-api/docs/pricing",
+          "notes": ["与 3.7 Flash 相同的导入期价格；以实际账单为准。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "SWE-bench Pro",
+          "score": 61.6,
+          "unit": "%",
+          "harness": "Google 标准评测",
+          "date": "2026-12-11",
+          "source": "https://docs.cloud.google.com/gemini/platform/models/guides/gemini-3-8-flash"
+        },
+        {
+          "name": "Terminal-Bench 2.1",
+          "score": 90.8,
+          "unit": "%",
+          "harness": "Google 标准评测",
+          "date": "2026-12-11",
+          "source": "https://docs.cloud.google.com/gemini/platform/models/guides/gemini-3-8-flash"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "google",
+          "model": "gemini-3.8-flash",
+          "note": "模型 id；provider 名以本机 saiku.json 为准"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 4, "effort": "medium" },
+          "coding": { "score": 4, "effort": "high" },
+          "hard": { "score": 2, "effort": "high" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 4, "effort": "medium" },
+          "writing": { "score": 3, "effort": "medium" },
+          "research": { "score": 3, "effort": "medium" },
+          "fast": { "score": 5, "effort": "low" },
+          "agent": { "score": 3, "effort": "high" },
+          "long_context": { "score": 4, "effort": "medium" }
+        },
+        "tags": ["fast", "cheap", "multimodal", "long-context"],
+        "notes": [
+          "低延迟/低成本的上一代 Flash；复杂长程任务让给 4 Neon/Argon。",
+          "不同 harness 的 SWE 分数差异大，看分数时先看 harness。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Introducing Gemini 3.8 Flash and 3.8 Flash Cyber",
+          "url": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/3-8-flash-and-3-8-flash-cyber/",
+          "date": "2026-09-02",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini 3.8 Flash developer guide",
+          "url": "https://docs.cloud.google.com/gemini/platform/models/guides/gemini-3-8-flash",
+          "date": "2026-12-11",
+          "kind": "official"
+        },
+        {
+          "title": "Gemini API pricing",
+          "url": "https://ai.google.dev/gemini-api/docs/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "family": "anthropic",
+      "name": "Claude Fable 5.2",
+      "aliases": ["claude-fable-5.2", "claude-fable-5-2", "Claude Fable 5.2"],
+      "status": "current",
+      "released": "2026-11-09",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh", "max"],
+        "default": "medium",
+        "sweet_spot": "high",
+        "notes": [
+          "Claude 的 effort 控制思考、工具调用与自验证的投入量。",
+          "官方称 medium 是 Claude apps/Code 的默认；high 约等于 Opus 5.5 的最高档，成本约一半。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast"], "notes": ["省 token；难任务会掉质量。"] },
+          "medium": { "best_for": ["coding", "bulk"], "notes": ["默认；多数工作从这里开始。"] },
+          "high": { "best_for": ["hard", "coding", "app"], "notes": ["质量/成本甜点；约等于 Opus 5.5 max。"] },
+          "xhigh": { "best_for": ["hard", "research"], "notes": ["FrontierCode 2.0 最高分档。"] },
+          "max": { "best_for": ["hard"], "notes": ["绝对最高能力，最贵。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low", "notes": ["单价最高，不走量。"] },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "xhigh" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "anthropic",
+          "currency": "USD",
+          "input": 8.0,
+          "cached_input": 0.2,
+          "output": 40.0,
+          "as_of": "2026-12-18",
+          "source": "https://platform.claude.com/docs/en/models/overview",
+          "notes": ["另有 Fast 模式 $16/$80；批量 API 半价。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "FrontierCode 2.0",
+          "score": 49.1,
+          "unit": "%",
+          "harness": "xhigh effort；Anthropic 评测",
+          "date": "2026-11-09",
+          "source": "https://www.anthropic.com/claude-fable-and-mythos-5-2"
+        },
+        {
+          "name": "FrontierSWE v2",
+          "score": 69.9,
+          "unit": "%",
+          "harness": "Anthropic 评测",
+          "date": "2026-11-09",
+          "source": "https://www.anthropic.com/claude-fable-and-mythos-5-2"
+        },
+        {
+          "name": "Humanity's Last Exam",
+          "score": 74.2,
+          "unit": "%",
+          "harness": "with tools",
+          "date": "2026-11-09",
+          "source": "https://www.anthropic.com/claude-fable-and-mythos-5-2"
+        },
+        {
+          "name": "OSWorld 2.1",
+          "score": 89.3,
+          "unit": "%",
+          "harness": "offline set, partial",
+          "date": "2026-11-09",
+          "source": "https://www.anthropic.com/claude-fable-and-mythos-5-2"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "anthropic",
+          "model": "claude-fable-5-2",
+          "note": "Anthropic API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 1, "effort": "low" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 5, "effort": "xhigh" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 1, "effort": "low" },
+          "writing": { "score": 5, "effort": "high" },
+          "research": { "score": 5, "effort": "high" },
+          "fast": { "score": 2, "effort": "low" },
+          "agent": { "score": 5, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["frontier", "hard", "writing", "research", "expensive"],
+        "notes": [
+          "Anthropic 建议大多数任务从 Opus 5.5 开始；Fable 留给最难的开放式技术工作。",
+          "也可作 Advisor / Orchestrator：把简单子任务 delegate 给 Haiku/Sonnet/Opus。"
+        ]
+      },
+      "style": {
+        "tone": "比旧 Fable 更清楚、直接",
+        "notes": ["适合写用户可见的说明；但 Saiku 工人模式仍只交结构化结果。"]
+      },
+      "sources": [
+        {
+          "title": "Introducing Claude Fable 5.2 and Mythos 5.2",
+          "url": "https://www.anthropic.com/claude-fable-and-mythos-5-2",
+          "date": "2026-11-09",
+          "kind": "official"
+        },
+        {
+          "title": "Claude models overview & pricing",
+          "url": "https://platform.claude.com/docs/en/models/overview",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "anthropic/claude-opus-5.5",
+      "family": "anthropic",
+      "name": "Claude Opus 5.5",
+      "aliases": ["claude-opus-5.5", "claude-opus-5-5", "Claude Opus 5.5"],
+      "status": "current",
+      "released": "2026-09-22",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh", "max"],
+        "default": "medium",
+        "sweet_spot": "high",
+        "notes": [
+          "默认 medium；SWE-bench Pro 子集上 medium 92.8%（$0.21/任务）、high 95.3%（$0.29/任务）。",
+          "high 是重任务甜点；xhigh/max 只给最难的长程任务。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast"], "notes": ["最简单/速度敏感任务。"] },
+          "medium": { "best_for": ["bulk", "coding"], "notes": ["默认；成本更低，92.8% 子集。"] },
+          "high": { "best_for": ["coding", "agent", "hard"], "notes": ["95.3% 子集；质量/成本甜点。"] },
+          "xhigh": { "best_for": ["hard"], "notes": ["Terminal-Bench 4.0 分数在此档测得。"] },
+          "max": { "best_for": ["hard"], "notes": ["最高投入；Anthropic 建议留给最难的问题。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "medium" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "xhigh" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "anthropic",
+          "currency": "USD",
+          "input": 4.0,
+          "cached_input": 0.2,
+          "output": 20.0,
+          "as_of": "2026-12-18",
+          "source": "https://platform.claude.com/docs/en/models/overview",
+          "notes": ["Fast 模式 $8/$40；批量 API 半价。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Terminal-Bench 4.0",
+          "score": 66.4,
+          "unit": "%",
+          "harness": "xhigh effort；Anthropic 评测",
+          "date": "2026-09-22",
+          "source": "https://www.anthropic.com/claude-opus-5-5"
+        },
+        {
+          "name": "FrontierCode 1.1",
+          "score": 54.4,
+          "unit": "%",
+          "harness": "Anthropic 评测",
+          "date": "2026-09-22",
+          "source": "https://www.anthropic.com/claude-opus-5-5"
+        },
+        {
+          "name": "Humanity's Last Exam",
+          "score": 67.7,
+          "unit": "%",
+          "harness": "with tools",
+          "date": "2026-09-22",
+          "source": "https://www.anthropic.com/claude-opus-5-5"
+        },
+        {
+          "name": "SWE-bench Pro subset",
+          "score": 95.3,
+          "unit": "%",
+          "harness": "high effort；Anthropic 内部",
+          "date": "2026-09-22",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
+          "notes": ["medium 为 92.8%；子集分数不可与公开 leaderboard 直接比较。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "anthropic",
+          "model": "claude-opus-5-5",
+          "note": "Anthropic API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 2, "effort": "medium" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 5, "effort": "xhigh" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 2, "effort": "low" },
+          "writing": { "score": 4, "effort": "medium" },
+          "research": { "score": 5, "effort": "high" },
+          "fast": { "score": 2, "effort": "low" },
+          "agent": { "score": 5, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["frontier", "daily-driver", "coding", "agent", "long-context"],
+        "notes": [
+          "Anthropic 称为最强 daily driver；复杂、长程、跨文件任务的首选之一。",
+          "默认 medium；本表建议重任务上 high，不是默认拉满。"
+        ]
+      },
+      "style": {
+        "tone": "自然、清晰；用户反馈比 Opus 5 好读",
+        "notes": ["适合写任务说明与用户可见报告。"]
+      },
+      "sources": [
+        {
+          "title": "Introducing Claude Opus 5.5",
+          "url": "https://www.anthropic.com/claude-opus-5-5",
+          "date": "2026-09-22",
+          "kind": "official"
+        },
+        {
+          "title": "Optimizing for cost and intelligence",
+          "url": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "Claude models overview & pricing",
+          "url": "https://platform.claude.com/docs/en/models/overview",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.5",
+      "family": "anthropic",
+      "name": "Claude Sonnet 5.5",
+      "aliases": ["claude-sonnet-5.5", "claude-sonnet-5-5", "Claude Sonnet 5.5"],
+      "status": "current",
+      "released": "2026-09-28",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh", "max"],
+        "default": "high",
+        "sweet_spot": "medium",
+        "notes": [
+          "Claude API/Code 默认 high；Claude apps 默认 medium。",
+          "官方测试：low/medium 常常用约十分之一成本超过 Sonnet 5 的最好成绩；高 effort 会接近 Opus 但成本也接近。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "cheap"], "notes": ["最便宜；简单任务。"] },
+          "medium": { "best_for": ["coding", "writing", "bulk"], "notes": ["日常质量/成本甜点。"] },
+          "high": { "best_for": ["coding", "agent"], "notes": ["API 默认；较复杂日常任务。"] },
+          "xhigh": { "best_for": ["hard"], "notes": ["FrontierCode 1.1 的 xhigh 档。"] },
+          "max": { "best_for": ["hard"], "notes": ["部分评测达到 Opus 级别，但成本接近。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "medium" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "medium" },
+          "research": { "effort": "medium" },
+          "fast": { "effort": "medium" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "medium" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "anthropic",
+          "currency": "USD",
+          "input": 2.0,
+          "cached_input": 0.1,
+          "output": 10.0,
+          "as_of": "2026-12-18",
+          "source": "https://platform.claude.com/docs/en/models/overview",
+          "notes": ["缓存读 $0.10；批量 API 半价。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Terminal-Bench 4.0",
+          "score": 70.6,
+          "unit": "%",
+          "harness": "Anthropic 评测",
+          "date": "2026-09-28",
+          "source": "https://www.anthropic.com/claude-sonnet-5-5"
+        },
+        {
+          "name": "FrontierCode 1.1",
+          "score": 52.1,
+          "unit": "%",
+          "harness": "xhigh effort；Anthropic 评测",
+          "date": "2026-09-28",
+          "source": "https://www.anthropic.com/claude-sonnet-5-5"
+        },
+        {
+          "name": "SWE-bench Pro",
+          "score": 81.3,
+          "unit": "%",
+          "harness": "公开/Vals 数据",
+          "date": "2026-11-27",
+          "source": "https://benchlm.ai/compare/claude-sonnet-5-5-vs-laguna-xs-2"
+        },
+        {
+          "name": "OSWorld 2.1",
+          "score": 80.1,
+          "unit": "%",
+          "harness": "partial；Anthropic 评测",
+          "date": "2026-09-28",
+          "source": "https://www.anthropic.com/claude-sonnet-5-5"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "anthropic",
+          "model": "claude-sonnet-5-5",
+          "note": "Anthropic API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 4, "effort": "medium" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 4, "effort": "max" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 3, "effort": "low" },
+          "writing": { "score": 5, "effort": "medium" },
+          "research": { "score": 4, "effort": "medium" },
+          "fast": { "score": 4, "effort": "medium" },
+          "agent": { "score": 4, "effort": "high" },
+          "long_context": { "score": 5, "effort": "medium" }
+        },
+        "tags": ["coding", "writing", "everyday", "long-context"],
+        "notes": [
+          "强项是边界清晰的日常任务、修 bug、做精致的文档/幻灯片/表格。",
+          "复杂开放任务让给 Opus/Fable；Sonnet 在 low/medium 最划算。"
+        ]
+      },
+      "style": {
+        "tone": "自然、清晰、协作感强",
+        "notes": ["适合写用户可见说明与交付物。"]
+      },
+      "sources": [
+        {
+          "title": "Introducing Claude Sonnet 5.5",
+          "url": "https://www.anthropic.com/claude-sonnet-5-5",
+          "date": "2026-09-28",
+          "kind": "official"
+        },
+        {
+          "title": "Claude models overview & pricing",
+          "url": "https://platform.claude.com/docs/en/models/overview",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "anthropic/claude-haiku-5.5",
+      "family": "anthropic",
+      "name": "Claude Haiku 5.5",
+      "aliases": ["claude-haiku-5.5", "claude-haiku-5-5", "Claude Haiku 5.5"],
+      "status": "current",
+      "released": "2026-10-07",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "medium", "high", "xhigh", "max"],
+        "default": "medium",
+        "sweet_spot": "low",
+        "notes": [
+          "Haiku 5.5 是首款支持可调 effort 的 Haiku；medium 为默认。",
+          "高吞吐/简单任务用 low；长 agent 提示在 low 下更可能跳搜索或提前停。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["bulk", "cheap", "fast"], "notes": ["最便宜、最快；聊天/短工具/简单高并发。"] },
+          "medium": { "best_for": ["bulk", "coding"], "notes": ["默认；多数工作从这起步。"] },
+          "high": { "best_for": ["coding", "agent"], "notes": ["知识工作、长 agent、严格指令遵循再加。"] },
+          "xhigh": { "best_for": ["hard"] },
+          "max": { "best_for": ["hard"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low" },
+          "coding": { "effort": "medium" },
+          "hard": { "effort": "max", "notes": ["模型本身定位轻量，难题换 Opus/Fable。"] },
+          "vision": { "effort": "medium" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "low" },
+          "research": { "effort": "low" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "medium" },
+          "long_context": { "effort": "low" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "anthropic",
+          "currency": "USD",
+          "input": 0.1,
+          "cached_input": 0.01,
+          "output": 0.5,
+          "as_of": "2026-12-18",
+          "source": "https://platform.claude.com/docs/en/models/overview",
+          "notes": ["prompts >100k 的缓存读为 $0.05；批量 API 半价。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Terminal-Bench 4.0",
+          "score": 39.2,
+          "unit": "%",
+          "harness": "Anthropic 评测",
+          "date": "2026-10-07",
+          "source": "https://www.anthropic.com/claude-haiku-5-5"
+        },
+        {
+          "name": "FrontierCode 1.1",
+          "score": 46.4,
+          "unit": "%",
+          "harness": "Anthropic 评测",
+          "date": "2026-10-07",
+          "source": "https://www.anthropic.com/claude-haiku-5-5"
+        },
+        {
+          "name": "OSWorld 2.1",
+          "score": 72.4,
+          "unit": "%",
+          "harness": "offline subset",
+          "date": "2026-10-07",
+          "source": "https://www.anthropic.com/claude-haiku-5-5"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "anthropic",
+          "model": "claude-haiku-5-5",
+          "note": "Anthropic API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 4, "effort": "low" },
+          "coding": { "score": 2, "effort": "medium" },
+          "hard": { "score": 1, "effort": "max" },
+          "vision": { "score": 3, "effort": "medium" },
+          "cheap": { "score": 5, "effort": "low" },
+          "writing": { "score": 3, "effort": "low" },
+          "research": { "score": 2, "effort": "low" },
+          "fast": { "score": 5, "effort": "low" },
+          "agent": { "score": 3, "effort": "medium" },
+          "long_context": { "score": 4, "effort": "low" }
+        },
+        "tags": ["bulk", "fast", "cheap", "subagent"],
+        "notes": [
+          "Anthropic 定位：高吞吐、成本敏感；适合子 agent、摘要、分类、快速工具任务。",
+          "不适合最难的 agentic coding。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Introducing Claude Haiku 5.5",
+          "url": "https://www.anthropic.com/claude-haiku-5-5",
+          "date": "2026-10-07",
+          "kind": "official"
+        },
+        {
+          "title": "Claude models overview & pricing",
+          "url": "https://platform.claude.com/docs/en/models/overview",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "zai/glm-5.4",
+      "family": "zai",
+      "name": "GLM-5.4",
+      "aliases": ["glm-5.4", "GLM-5.4", "GLM 5.4"],
+      "status": "current",
+      "released": "2026-11-23",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": [
+          "官方推荐 max；默认也是 max。",
+          "实践里 high 是很多编码任务的甜点，max 留给跨文件/架构/长程 agent；注意官方承认可能陷入过长的 marathon thinking 循环。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "bulk"], "notes": ["轻度推理；短、高并发调用。"] },
+          "high": { "best_for": ["coding", "agent"], "notes": ["调试、代码生成、中等复杂推理的实用档。"] },
+          "max": { "best_for": ["hard", "long_context"], "notes": ["跨文件分析、架构、长程 agent；更费输出 token。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "max" },
+          "long_context": { "effort": "max" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "zai",
+          "currency": "USD",
+          "input": 1.4,
+          "cached_input": 0.26,
+          "output": 4.4,
+          "as_of": "2026-12-18",
+          "source": "https://docs.z.ai/guides/overview/pricing",
+          "notes": ["缓存存储限时免费；输出含思考 token。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "zai",
+          "model": "glm-5.4",
+          "note": "Z.ai model code"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 3, "effort": "low" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 4, "effort": "max" },
+          "vision": { "score": 5, "effort": "high" },
+          "cheap": { "score": 4, "effort": "low" },
+          "writing": { "score": 4, "effort": "high" },
+          "research": { "score": 4, "effort": "high" },
+          "fast": { "score": 3, "effort": "low" },
+          "agent": { "score": 4, "effort": "max" },
+          "long_context": { "score": 5, "effort": "max" }
+        },
+        "tags": ["coding", "vision", "long-context", "open-weights", "verbose-thinking"],
+        "notes": [
+          "首款 Loop Transformer 旗舰；原生视频/图像/文本/文件输入，1M 上下文。",
+          "官方警告可能陷入过长思考循环；给墙钟/超时留余量。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "GLM-5.4 overview",
+          "url": "https://docs.z.ai/guides/llm/glm-5.4",
+          "date": "2026-11-23",
+          "kind": "official"
+        },
+        {
+          "title": "Z.AI pricing",
+          "url": "https://docs.z.ai/guides/overview/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "GLM-5.4 thinking control",
+          "url": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "zai/glm-5.3",
+      "family": "zai",
+      "name": "GLM-5.3",
+      "aliases": ["glm-5.3", "GLM-5.3", "GLM 5.3"],
+      "status": "current",
+      "released": "2026-08",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": [
+          "GLM-5.3 默认 max；low 适合短、高并发，max 适合难规划。",
+          "视觉/多模态任务改选 GLM-5.4 或 GLM-5.3-Flash。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "bulk"] },
+          "high": { "best_for": ["coding", "agent"], "notes": ["调试、代码生成、中等复杂推理。"] },
+          "max": { "best_for": ["hard", "long_context"], "notes": ["跨文件/架构/长程；更费输出 token。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "low", "notes": ["纯文本模型；读图换 GLM-5.4/5.3-Flash。"] },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "max" },
+          "long_context": { "effort": "max" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "zai",
+          "currency": "USD",
+          "input": 1.4,
+          "cached_input": 0.26,
+          "output": 4.4,
+          "as_of": "2026-12-18",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Artificial Analysis Intelligence Index",
+          "score": 60,
+          "unit": "points",
+          "harness": "第三方榜单",
+          "date": "2026-08",
+          "source": "https://www.zhipuai.cn/zh/news/163",
+          "notes": ["智谱称与 Kimi K3 并列开源模型第一；榜单会变。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "zai",
+          "model": "glm-5.3",
+          "note": "Z.ai model code"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 3, "effort": "low" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 4, "effort": "max" },
+          "vision": { "score": 1, "effort": "low" },
+          "cheap": { "score": 3, "effort": "low" },
+          "writing": { "score": 4, "effort": "high" },
+          "research": { "score": 4, "effort": "high" },
+          "fast": { "score": 3, "effort": "low" },
+          "agent": { "score": 4, "effort": "max" },
+          "long_context": { "score": 5, "effort": "max" }
+        },
+        "tags": ["coding", "open-weights", "long-context", "text-only"],
+        "notes": ["复杂编程与 Agent 任务开源 SOTA；纯文本；默认 max。"]
+      },
+      "sources": [
+        {
+          "title": "GLM-5.3 guide",
+          "url": "https://docs.z.ai/guides/llm/glm-5.3",
+          "kind": "official"
+        },
+        {
+          "title": "Z.AI pricing",
+          "url": "https://docs.z.ai/guides/overview/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        },
+        {
+          "title": "GLM-5.3 上线",
+          "url": "https://www.zhipuai.cn/zh/news/163",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "zai/glm-5.3-flash",
+      "family": "zai",
+      "name": "GLM-5.3-Flash",
+      "aliases": ["glm-5.3-flash", "GLM-5.3-Flash", "GLM 5.3 Flash"],
+      "status": "current",
+      "released": "2026-08-26",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": [
+          "官方推荐 max；默认 max。",
+          "走量/视觉前端任务用 high 往往更划算；max 留给难编码与长程 agent。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "bulk"], "notes": ["短、高并发。"] },
+          "high": { "best_for": ["coding", "vision", "bulk"], "notes": ["质量/成本甜点。"] },
+          "max": { "best_for": ["hard", "agent"], "notes": ["接近 Claude Opus 4.8 的自研评测档。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "high" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "max" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "zai",
+          "currency": "USD",
+          "input": 0.15,
+          "cached_input": 0.03,
+          "output": 0.5,
+          "as_of": "2026-12-18",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Artificial Analysis Intelligence Index",
+          "score": 57,
+          "unit": "points",
+          "harness": "AA v4.1.1",
+          "date": "2026-08-26",
+          "source": "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+        },
+        {
+          "name": "DeepSWE v1.1",
+          "score": 63.4,
+          "unit": "%",
+          "harness": "Z.ai 官方",
+          "date": "2026-08-26",
+          "source": "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+        },
+        {
+          "name": "AutomationBench",
+          "score": 48.8,
+          "unit": "%",
+          "harness": "Z.ai 官方",
+          "date": "2026-08-26",
+          "source": "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "zai",
+          "model": "glm-5.3-flash",
+          "note": "Z.ai model code"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 5, "effort": "high" },
+          "coding": { "score": 4, "effort": "high" },
+          "hard": { "score": 3, "effort": "max" },
+          "vision": { "score": 5, "effort": "high" },
+          "cheap": { "score": 5, "effort": "low" },
+          "writing": { "score": 4, "effort": "high" },
+          "research": { "score": 4, "effort": "high" },
+          "fast": { "score": 4, "effort": "low" },
+          "agent": { "score": 4, "effort": "max" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["bulk", "cheap", "vision", "long-context", "open-weights"],
+        "notes": [
+          "GLM-5 系列首个原生多模态模型；视觉编码/文档/走量的高性价比选择。",
+          "320B 总参 / 18B 激活；不是旗舰级长程推理。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "GLM-5.3-Flash/FlashX guide",
+          "url": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+          "date": "2026-08-26",
+          "kind": "official"
+        },
+        {
+          "title": "Z.AI pricing",
+          "url": "https://docs.z.ai/guides/overview/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "zai/glm-5.3-flashx",
+      "family": "zai",
+      "name": "GLM-5.3-FlashX",
+      "aliases": ["glm-5.3-flashx", "GLM-5.3-FlashX", "GLM 5.3 FlashX"],
+      "status": "current",
+      "released": "2026-08-26",
+      "context_window": 1000000,
+      "max_output": 128000,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": ["Flash 的高速版，能力同档，约 200 tokens/s；不是编码套餐里的模型。"],
+        "by_effort": {
+          "high": { "best_for": ["fast", "vision"], "notes": ["低延迟、高并发。" ] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "high" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "high" },
+          "fast": { "effort": "high" },
+          "agent": { "effort": "max" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "zai",
+          "currency": "USD",
+          "input": 0.37,
+          "cached_input": 0.075,
+          "output": 1.25,
+          "as_of": "2026-12-18",
+          "source": "https://docs.z.ai/guides/overview/pricing"
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Artificial Analysis Intelligence Index",
+          "score": 57,
+          "unit": "points",
+          "harness": "与 Flash 同档",
+          "date": "2026-08-26",
+          "source": "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "zai",
+          "model": "glm-5.3-flashx",
+          "note": "Z.ai model code"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 3, "effort": "high" },
+          "coding": { "score": 4, "effort": "high" },
+          "hard": { "score": 2, "effort": "max" },
+          "vision": { "score": 5, "effort": "high" },
+          "cheap": { "score": 3, "effort": "low" },
+          "writing": { "score": 3, "effort": "high" },
+          "research": { "score": 3, "effort": "high" },
+          "fast": { "score": 5, "effort": "high" },
+          "agent": { "score": 4, "effort": "max" },
+          "long_context": { "score": 4, "effort": "high" }
+        },
+        "tags": ["fast", "vision", "multimodal", "long-context"],
+        "notes": ["高速版，适合低延迟高并发；质量/成本高于 Flash 但低于旗舰。"]
+      },
+      "sources": [
+        {
+          "title": "GLM-5.3-Flash/FlashX guide",
+          "url": "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+          "date": "2026-08-26",
+          "kind": "official"
+        },
+        {
+          "title": "Z.AI pricing",
+          "url": "https://docs.z.ai/guides/overview/pricing",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "moonshot/kimi-k3.1-pro",
+      "family": "moonshot",
+      "name": "Kimi K3.1 Pro",
+      "aliases": ["kimi-k3.1-pro", "k3.1-pro", "Kimi K3.1 Pro", "Kimi K3.1 Pro Highspeed"],
+      "status": "current",
+      "released": "2026-10-24",
+      "context_window": 1048576,
+      "max_output": 1048576,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": [
+          "K3 系列始终思考，API 默认 max；Kimi Code 客户端默认 high。",
+          "切换 effort 会破坏前缀缓存；会话开始前定好。",
+          "Highspeed 变体同智能，输出约 2–3 倍速。"
+        ],
+        "by_effort": {
+          "low": { "best_for": ["fast", "bulk"], "notes": ["降低推理强度；仍会思考，不能关。"] },
+          "high": { "best_for": ["coding", "agent", "long_context"], "notes": ["常用编码甜点；比 max 省时省 token。"] },
+          "max": { "best_for": ["hard", "research"], "notes": ["API 默认；Terminal-Bench 4.0 65.7 的档位。"] }
+        },
+        "by_scenario": {
+          "bulk": { "effort": "low" },
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "vision": { "effort": "high" },
+          "cheap": { "effort": "low" },
+          "writing": { "effort": "high" },
+          "research": { "effort": "max" },
+          "fast": { "effort": "low" },
+          "agent": { "effort": "high" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "moonshot",
+          "currency": "USD",
+          "input": 2.0,
+          "cached_input": 0.2,
+          "output": 10.0,
+          "as_of": "2026-12-18",
+          "source": "https://platform.kimi.com/docs/pricing/chat.md",
+          "notes": ["缓存写入 5min / 1h 另计；批量 API 为标准价 60%。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Terminal-Bench 4.0",
+          "score": 65.7,
+          "unit": "%",
+          "harness": "Moonshot 官方",
+          "date": "2026-10-24",
+          "source": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart",
+          "notes": ["官方称略低于 Claude Opus 5.5 的 66.4%。"]
+        },
+        {
+          "name": "Kimi Code Bench 3.0 Long-horizon",
+          "score": 61.2,
+          "unit": "%",
+          "harness": "Moonshot 内部基准",
+          "date": "2026-10-24",
+          "source": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "moonshot",
+          "model": "kimi-k3.1-pro",
+          "note": "Moonshot API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 2, "effort": "low" },
+          "coding": { "score": 5, "effort": "high" },
+          "hard": { "score": 4, "effort": "max" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 2, "effort": "low" },
+          "writing": { "score": 4, "effort": "high" },
+          "research": { "score": 5, "effort": "max" },
+          "fast": { "score": 2, "effort": "low" },
+          "agent": { "score": 5, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["frontier", "coding", "agent", "long-context", "vision"],
+        "notes": [
+          "3T 级开放权重；代码、3D、金融研究与长程 Agent 提升明显。",
+          "API 默认 max，但编码走量可用 high；Highspeed 变体同能力更快。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Kimi K3.1 Pro quickstart",
+          "url": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart",
+          "date": "2026-10-24",
+          "kind": "official"
+        },
+        {
+          "title": "Kimi K3.1 Pro: 智能前沿，更进一步",
+          "url": "https://www.kimi.com/news/kimi-k3-1-pro",
+          "date": "2026-10-24",
+          "kind": "official"
+        },
+        {
+          "title": "Kimi API pricing",
+          "url": "https://platform.kimi.com/docs/pricing/chat.md",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "moonshot/kimi-k3",
+      "family": "moonshot",
+      "name": "Kimi K3",
+      "aliases": ["kimi-k3", "k3", "Kimi K3"],
+      "status": "legacy",
+      "released": "2026-07-16",
+      "context_window": 1048576,
+      "max_output": 1048576,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": ["low", "high", "max"],
+        "default": "max",
+        "sweet_spot": "high",
+        "notes": ["K3 API 默认 max；Kimi Code 计划于 2026-12-18 20:00 (UTC+8) 下线 K3 / K3-256k。"],
+        "by_effort": {
+          "high": { "best_for": ["coding", "agent"] },
+          "max": { "best_for": ["hard", "research"] }
+        },
+        "by_scenario": {
+          "coding": { "effort": "high" },
+          "hard": { "effort": "max" },
+          "agent": { "effort": "high" },
+          "research": { "effort": "max" },
+          "long_context": { "effort": "high" }
+        }
+      },
+      "pricing": [
+        {
+          "provider": "moonshot",
+          "currency": "USD",
+          "input": 3.0,
+          "cached_input": 0.3,
+          "output": 15.0,
+          "as_of": "2026-12-18",
+          "source": "https://www.kimi.com/resources/kimi-k3-pricing",
+          "notes": ["1,048,576 token 上下文。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Kimi Code Bench 3.0 Long-horizon",
+          "score": 55.95,
+          "unit": "%",
+          "harness": "Moonshot 内部基准",
+          "date": "2026-10-24",
+          "source": "https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart",
+          "notes": ["K3.1 Pro 为 61.2%，作为对照。"]
+        }
+      ],
+      "routes": [
+        {
+          "provider": "moonshot",
+          "model": "kimi-k3",
+          "note": "历史 API model id"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 2, "effort": "low" },
+          "coding": { "score": 4, "effort": "high" },
+          "hard": { "score": 4, "effort": "max" },
+          "vision": { "score": 4, "effort": "high" },
+          "cheap": { "score": 2, "effort": "low" },
+          "writing": { "score": 3, "effort": "high" },
+          "research": { "score": 4, "effort": "max" },
+          "fast": { "score": 3, "effort": "low" },
+          "agent": { "score": 4, "effort": "high" },
+          "long_context": { "score": 5, "effort": "high" }
+        },
+        "tags": ["legacy", "coding", "long-context"],
+        "notes": ["上一代旗舰；K3.1 Pro 是继任者；Kimi Code 套餐即将下线 K3。"]
+      },
+      "sources": [
+        {
+          "title": "Kimi K3 pricing",
+          "url": "https://www.kimi.com/resources/kimi-k3-pricing",
+          "date": "2026-12-08",
+          "kind": "official"
+        },
+        {
+          "title": "Kimi Code model configuration",
+          "url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    },
+    {
+      "id": "moonshot/kimi-k2.7-code",
+      "family": "moonshot",
+      "name": "Kimi K2.7 Code",
+      "aliases": ["kimi-k2.7-code", "kimi-for-coding", "Kimi K2.7 Code"],
+      "status": "legacy",
+      "released": "2026-12-04",
+      "context_window": 262144,
+      "max_output": 262144,
+      "modalities": {
+        "input": ["text", "image", "video"],
+        "output": ["text"]
+      },
+      "efforts": {
+        "supported": [],
+        "notes": ["K2.7 Code 不支持可调 reasoning_effort；思考始终开启。"]
+      },
+      "pricing": [
+        {
+          "provider": "moonshot",
+          "currency": "USD",
+          "input": 0.95,
+          "cached_input": 0.19,
+          "output": 4.0,
+          "as_of": "2026-12-18",
+          "source": "https://www.kimi.ai/resources/kimi-k2-7-code",
+          "notes": ["262,144 token 上下文；K2 系列计划 2026 年 12 月底下线。"]
+        }
+      ],
+      "benchmarks": [
+        {
+          "name": "Kimi Code Bench v2",
+          "score": 62.0,
+          "unit": "%",
+          "harness": "Moonshot 内部基准",
+          "date": "2026-12-04",
+          "source": "https://www.kimi.com/resources/kimi-k2-7-code"
+        },
+        {
+          "name": "Program Bench",
+          "score": 53.6,
+          "unit": "%",
+          "harness": "Moonshot 内部基准",
+          "date": "2026-12-04",
+          "source": "https://www.kimi.com/resources/kimi-k2-7-code"
+        },
+        {
+          "name": "MLS Bench Lite",
+          "score": 35.1,
+          "unit": "%",
+          "harness": "Moonshot 内部基准",
+          "date": "2026-12-04",
+          "source": "https://www.kimi.com/resources/kimi-k2-7-code"
+        }
+      ],
+      "routes": [
+        {
+          "provider": "moonshot",
+          "model": "kimi-k2.7-code",
+          "note": "Moonshot API model id；K2 系列计划月底下线"
+        }
+      ],
+      "dispatch": {
+        "fit": {
+          "bulk": { "score": 4 },
+          "coding": { "score": 5 },
+          "hard": { "score": 3 },
+          "vision": { "score": 4 },
+          "cheap": { "score": 3 },
+          "writing": { "score": 3 },
+          "research": { "score": 3 },
+          "fast": { "score": 4 },
+          "agent": { "score": 4 },
+          "long_context": { "score": 2 }
+        },
+        "tags": ["legacy", "coding", "open-weights", "vision"],
+        "notes": [
+          "开源、聚焦长程编程的 agent 模型；比 K2.6 省约 30% 思考 token。",
+          "K2 系列计划 2026 年 12 月底下线；新任务转 K3.1 Pro。"
+        ]
+      },
+      "sources": [
+        {
+          "title": "Kimi K2.7 Code",
+          "url": "https://www.kimi.com/resources/kimi-k2-7-code",
+          "date": "2026-12-04",
+          "kind": "official"
+        },
+        {
+          "title": "Kimi API pricing",
+          "url": "https://platform.kimi.com/docs/pricing/chat.md",
+          "date": "2026-12-18",
+          "kind": "official"
+        }
+      ]
+    }
+  ]
+}

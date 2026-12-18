@@ -27,7 +27,6 @@ test-runtime = ["saiku-dsh/test-runtime"]
 [dependencies]
 saiku-core = { path = "../saiku-core" }
 saiku-dsh = { path = "../saiku-dsh" }
-saiku-tui = { path = "../saiku-tui" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

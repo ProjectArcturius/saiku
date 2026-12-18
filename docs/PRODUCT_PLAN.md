@@ -9,6 +9,11 @@
 > 仓库 `saikudeck`（引用 saiku 的核心，提供 TUI 与 GUI，进度暂缓），不再进入本仓的构建与验收门。
 > 当前产品定义、循环、工人→调度者契约与 DSH 多 agent 的取舍见 [DISPATCH.md](DISPATCH.md)；
 > 本文与它冲突时以 DISPATCH 为准。
+>
+> **2026-12-18 迁出**：`crates/saiku-tui`、`kanesumi/`、`uwp/`、旧 C# `saiku-dsh/`、界面文档
+> （M4_PLAN、GUI_PLUGGABLE、DESIGN_SYSTEM、HOST_VALIDATION、FRONTEND_MATRIX、PERF_FINDINGS）
+> 与 `tasks/m4/` 已迁往独立仓库 `saikudeck`；本文里指向这些旧路径的链接只作历史记录。
+> 同时新增**模型信息库**（`models/catalog.json` + `saiku model`），见 DISPATCH §1.1。
 
 ## 0. 2026-10-14 定型结论
 

@@ -21,10 +21,36 @@ Saiku 是**给调度者 Agent 用的派工器**：一个 Rust CLI 核心 + 一�
 |---|---|---|
 | `saiku`（Rust CLI） | 调度核心：派工、探活、变更流、fallback、续跑、证据采集 | 不是 GUI、不是 IDE、不是第二个执行内核 |
 | `skills/saiku-dispatch/SKILL.md` | 给调度者 Agent 的操作手册：何时启动、先查环境、缺则问用户、如何派、如何盯、如何收 | 不是提示词堆、不授予权限 |
+| `models/catalog.json` | 模型信息库：价目、能力、benchmark、effort 甜点区、场景适配；编进二进制，用 `saiku model` 查询 | 不是自动抓取的实时榜单，不替你配 provider 凭据 |
 | DSH 内核 | 唯一的执行层（模型循环、工具、沙箱） | Saiku 不重写 provider 与工具 |
 
-**不做**（本轮明确挂起）：桌面 GUI、harness 会话套壳、TUI 新增功能、协议层新适配、
-MCP server。它们的代码在 main 上仍在（不删），但不进入构建门与验收门。
+**不做**（本轮明确挂起）：桌面 GUI、harness 会话套壳、TUI、协议层新适配、
+MCP server。TUI / GUI 的代码已迁往独立仓库 `saikudeck`；本仓不再有 `saiku-tui`、
+`kanesumi/`、`uwp/` 或 C# `saiku-dsh/`，`saiku` 无参数不再进入 TUI。
+
+### 1.1 模型信息库：派工时按场景选模型
+
+调度者不再只凭「上次那条路由」派活。模型库按**场景**给候选、推荐 effort，
+并记录每条价目/benchmark 的来源日期：
+
+```bash
+saiku model recommend bulk --json          # 走量
+saiku model recommend hard --json          # 复杂长程
+saiku model recommend vision --need vision # 硬过滤：能读图/视频
+saiku model show deepseek/deepseek-v4.1-flash
+saiku model scenarios
+```
+
+数据分三层，**不要混**：
+
+1. **事实**：上下文、模态、价目、benchmark（带 `source` / `as_of`）；
+2. **经验**：`style`、`dispatch.notes`、`sources[kind=user-experience]`；
+3. **决策**：`dispatch.fit` 的 1–5 分与 `efforts.by_scenario` 的推荐档。
+
+本轮记录 DeepSeek、Gemini、Claude、GLM、Kimi 五个系列。用户对 DeepSeek V4.1 Flash
+的经验（「说话不好听但 agent 能力强，适合走量，开 high effort」）写进库里，
+skill 据此把 `bulk` 场景优先指向它、把 `writing` 场景避开它。库的维护与字段说明见
+[`models/README.md`](../models/README.md)。
 
 ## 2. Skill 契约（调度者 Agent 侧）
 
@@ -300,8 +326,13 @@ NO    明确不要做的事
   `concludeTurn` + 工具 guard；`wire.json` 优先于文本块，是 `artifacts` 里的 `wire`；
 - `worker.fallback_models`（派工前校验 + 可重试失败换路由）；
 - `attempt_base`（`resume` 的次数衔接）；
+- **模型信息库**（`models/catalog.json` + `saiku-core::models`）：内置五个系列 17 个
+  模型条目，`saiku model list / show / recommend / scenarios`；`recommend` 按场景
+  返回候选与推荐 effort，`--need` 做能力硬过滤；
 - 夹具场景 `wire` / `wire-ask`，端到端覆盖「块 → 投影 → wire → report」与 `ask → blocked`；
-- 测试：core 108 · 契约 7 · dsh 128 · cli 单测 62 · cli 端到端 51，全绿。
+- 测试：core 113 · 契约 7 · dsh 128 · cli 单测 56 · cli 端到端 51，全绿。
+  2026-12-18 起 TUI/GUI 迁往 `saikudeck`；TUI 的 253 个测试在那边全绿，
+  不再计入本仓的测试数。
 
 未做 / 未验证：
 

@@ -4,7 +4,7 @@ $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $source = [IO.Path]::GetFullPath($PSScriptRoot)
 if ($InstallDir -eq $source) { throw 'Extract the portable archive elsewhere before installing' }
 if (-not (Test-Path -LiteralPath "$source/saiku.exe")) { throw 'saiku.exe must be next to this script' }
-$files = @('saiku.exe','BUILD-INFO.json','INSTALL.md','LICENSE','NOTICE','LICENSE-OpenCode','install.ps1','install.cmd','uninstall.ps1','uninstall.cmd')
+$files = @('saiku.exe','BUILD-INFO.json','INSTALL.md','LICENSE','NOTICE','install.ps1','install.cmd','uninstall.ps1','uninstall.cmd')
 $statePath = Join-Path $InstallDir 'install-state.json'
 $oldState = if (Test-Path -LiteralPath $statePath) { Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } else { $null }
 if ((Test-Path -LiteralPath "$InstallDir/saiku.exe") -and -not $oldState) { throw 'An existing installation is present; use its original upgrade method' }

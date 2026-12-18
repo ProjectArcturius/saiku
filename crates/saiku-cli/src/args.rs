@@ -22,8 +22,6 @@ pub enum Command {
     /// 高层命令（run / status / wait / report / logs / cancel / usage / ls / auth / runtime / config），
     /// 原样转给 `commands.rs` 自己解析。
     Ops(Vec<String>),
-    /// 无参数：交互界面。
-    Tui,
     /// 隐藏子命令：把自己作为假 SDK 对端启动。只在 `test-runtime` 下可达。
     FixtureSdk { scenario: String },
     Help,
@@ -44,9 +42,10 @@ pub struct WorkerArgs {
 }
 
 pub const USAGE: &str = "\
-saiku —— Saiku（DSH 之上的编码 Agent）
+saiku —— Saiku 派工 CLI（DSH 之上的编码 Agent）
 
-  saiku                               当前目录进 TUI（多轮会话、恢复、取消；/runs 看工人运行）
+  saiku                               只打印本用法；无参数不再进入交互界面
+                                      （TUI / GUI 在独立仓库 saikudeck）
   saiku run <任务书.md|.json|-> [选项] 执行一件任务（前台：stdout 是 JSONL，退出码 = 终态）
       --detach                          分离运行；等工人接住（写出状态）才返回，接不住就报出原因
       --prompt <原文|->                 明确作为指令；- 从 stdin 读文本（不按任务书解析）
@@ -84,6 +83,12 @@ saiku —— Saiku（DSH 之上的编码 Agent）
   saiku auth set|ls|rm|import-opencode         凭据（与 OpenCode auth.json 同形）
   saiku dsh doctor [--against-version V]  对照内核契约：缺行、增删包、与另一版本逐行比
   saiku dsh list                      已安装的 DSH 版本与当前钉住的那一个
+  saiku model list [--family F] [--json]  模型信息库：价目、能力、benchmark 与场景适配
+  saiku model show <id|alias|route> [--json]  看一个模型的完整档案与来源
+  saiku model recommend <场景> [--need vision|context=N|output=N] [--json]
+                                      按场景返回候选、推荐 effort 与可用路由
+  saiku model scenarios               列出场景名与含义
+      --models <文件>                 临时覆盖内嵌模型库（也认 SAIKU_MODELS 环境变量）
   saiku runtime install|status [--version V]   私有、钉版本的 DSH 运行时
   saiku config init|path              用户配置 saiku.json
   saiku serve --stdio [--permission L] [--workspace D]  给 GUI 用：会话服务按行走 stdin/stdout
@@ -108,10 +113,10 @@ status / wait 的退出码：
 /// 解析参数（不含程序名）。
 pub fn parse(argv: &[String]) -> SpecResult<Command> {
     let Some(first) = argv.first() else {
-        return Ok(Command::Tui);
+        return Ok(Command::Help);
     };
     match first.as_str() {
-        "run" | "status" | "wait" | "watch" | "resume" | "report" | "logs" | "cancel" | "usage" | "ls" | "auth" | "ga" | "night" | "dsh" | "runtime" | "config" | "serve" => {
+        "run" | "status" | "wait" | "watch" | "resume" | "report" | "logs" | "cancel" | "usage" | "ls" | "auth" | "ga" | "night" | "dsh" | "model" | "models" | "runtime" | "config" | "serve" => {
             Ok(Command::Ops(argv.to_vec()))
         }
         "--help" | "-h" | "help" => Ok(Command::Help),

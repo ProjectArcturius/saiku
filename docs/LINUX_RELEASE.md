@@ -1,4 +1,13 @@
-# 1.0 Linux 发行交接（Arch）
+# Linux 发行交接（Arch / Debian）
+
+> **2026-12-18 起（v1.2.0）**：release 资产由 GitHub Actions 的
+> `.github/workflows/release.yml` 自动构建。`source` 任务生成源码包、AUR recipe 与
+> skill 包；`linux` 任务在 Arch 容器里跑 `packaging/arch/ci-build.sh`（`makepkg`），
+> 在 Debian 容器里跑 `packaging/debian/Dockerfile` 生成 deb；`publish` 任务跑
+> `packaging/verify.py` 并上传 GitHub Release。**不再需要维护者手动在 Arch 上编译
+> AUR 包**；下面保留手工复现、排障与独立机器验收步骤，版本号按当前 release tag 替换。
+
+下面是从 1.0.0 延续的手工步骤记录（版本号示例按 1.0.0 保留）。
 
 用户 2026-10-20 确认当前没有 Linux 机器连接；本轮只准备打包文件，略过 Linux 资产上传。
 下面是待在 Linux **实际执行**的步骤，不是已通过的测试记录。
@@ -64,9 +73,9 @@ dpkg-deb --info target/dist/saiku_1.0.0-1_amd64.deb
 dpkg-deb --contents target/dist/saiku_1.0.0-1_amd64.deb
 ```
 
-Dockerfile 中跑四 crate 测试，打包脚本用 `dpkg-shlibdeps` 从真实 ELF 推导依赖。
+Dockerfile 中跑 core / dsh / cli 三个 crate 的测试，打包脚本用 `dpkg-shlibdeps` 从真实 ELF 推导依赖。
 再在干净 Debian/Ubuntu 容器里安装 deb（准备 Node.js >=24、npm、Git），检查
-`saiku --version`、`config init`、`runtime install`、headless；TUI 则在真终端中验收。
+`saiku --version`、`config init`、`runtime install`、`saiku model recommend bulk` 与 headless。
 `dpkg-deb --info` 成功不等于安装/运行已验证。
 
 ## 补传草稿 release

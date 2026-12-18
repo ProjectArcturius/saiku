@@ -10,8 +10,18 @@
 
 **Saiku 是派工器**：Rust CLI 核心 + 给调度者 Agent 用的 skill。定义、循环、工人回报契约与
 DSH 多 agent 的取舍见 [docs/DISPATCH.md](docs/DISPATCH.md)。本文下方所有 GUI / harness 套壳
-的内容**不再属于本仓的方向**：TUI 与 GUI 迁往独立仓库 `saikudeck`（引用 saiku 的核心，
-提供 TUI 与 GUI 两种方案，进度暂缓）；main 只做派工器，旧代码暂留，待迁移时再动。
+的内容**不再属于本仓**：TUI 与 GUI 已迁入独立仓库 `saikudeck`（引用 saiku 的核心，
+提供 TUI 与 GUI 两种方案，进度暂缓）；main 只做派工器。
+
+- **2026-12-18 迁出完成**：`crates/saiku-tui`、`kanesumi/`、`uwp/`、旧 C# `saiku-dsh/`
+  以及界面文档（M4/GUI/设计/性能/宿主验证）与 `tasks/m4/` 已移入 `saikudeck` 的工作树
+  （尚未在那边提交）。本仓不再保留这些目录；`saiku` 无参数只打印用法，**不再进入 TUI**。
+  界面侧的 K1–K9 / U1–U18 / P1–P16 与实测记录已搬到 saikudeck 的 `AGENTS.md`。
+- **模型信息库（2026-12-18）**：`models/catalog.json` 编进二进制，用
+  `saiku model list / show / recommend / scenarios` 查询；记录 DeepSeek、Gemini、Claude、
+  GLM、Kimi 五个系列。`skills/saiku-dispatch/SKILL.md` 的 §2.1b 要求派工前按场景查库
+  （`--model` 用户指定时服从用户）。事实、用户经验、派工建议分三层，
+  用户经验标 `kind=user-experience`；benchmark 与价目各带 `source` / `as_of`。
 
 - 派工：`saiku run … --detach`；盯工用 `saiku watch <id> --attention`（变更流，不是手搓轮询）；
   收工先读 `saiku report <id> --wire`（一行），要细节再读完整 report。
@@ -32,15 +42,18 @@ DSH 多 agent 的取舍见 [docs/DISPATCH.md](docs/DISPATCH.md)。本文下方�
 DSH 对非 DS 模型是否适用的调查：[docs/DSH_FINDINGS.md](docs/DSH_FINDINGS.md)。
 人格与风格怎么装（Claude Code 的做法）：[docs/PERSONA_FINDINGS.md](docs/PERSONA_FINDINGS.md)。
 不可让渡的规则与「什么算个性化」：[prompts/constitution.md](prompts/constitution.md)（草案）。
-TUI 派工计划与状态（**队列 2026-10-14 起暂停**）：[docs/M4_PLAN.md](docs/M4_PLAN.md)；派工手册：[tasks/m4/README.md](tasks/m4/README.md)。
-授权 → DSH 执行层的映射与缺口：[docs/M3_GUARD.md](docs/M3_GUARD.md)。供应商账户池（集团军）：[docs/GROUP_ARMY.md](docs/GROUP_ARMY.md)。夜班控制器：[docs/NIGHT.md](docs/NIGHT.md)；目标模式：[docs/GOAL_MODE.md](docs/GOAL_MODE.md)；DSH 契约与升级：[docs/DSH_CONTRACT.md](docs/DSH_CONTRACT.md)；前端能力矩阵：[docs/FRONTEND_MATRIX.md](docs/FRONTEND_MATRIX.md)。DSH 0.2.1 Remote 层的协议核对：[docs/REMOTE_0.2.1.md](docs/REMOTE_0.2.1.md)。
-GUI 怎么热插拔地研发与发布（Windows + Linux）：[docs/GUI_PLUGGABLE.md](docs/GUI_PLUGGABLE.md)。用 saiku 工人替代 OpenCode 工人的复盘：[docs/SAIKU_WORKERS_REVIEW_2026-10-14.md](docs/SAIKU_WORKERS_REVIEW_2026-10-14.md)。
+授权 → DSH 执行层的映射与缺口：[docs/M3_GUARD.md](docs/M3_GUARD.md)。供应商账户池（集团军）：[docs/GROUP_ARMY.md](docs/GROUP_ARMY.md)。夜班控制器：[docs/NIGHT.md](docs/NIGHT.md)；目标模式：[docs/GOAL_MODE.md](docs/GOAL_MODE.md)；DSH 契约与升级：[docs/DSH_CONTRACT.md](docs/DSH_CONTRACT.md)。DSH 0.2.1 Remote 层的协议核对：[docs/REMOTE_0.2.1.md](docs/REMOTE_0.2.1.md)。
+用 saiku 工人替代 OpenCode 工人的复盘：[docs/SAIKU_WORKERS_REVIEW_2026-10-14.md](docs/SAIKU_WORKERS_REVIEW_2026-10-14.md)。
+模型信息库字段与维护：[models/README.md](models/README.md)。
+**TUI 计划、派工手册、GUI 方案、前端能力矩阵、设计系统与性能记录已随代码迁往
+`saikudeck`**（`saikudeck/docs/` 与 `saikudeck/tasks/m4/`），不在本仓的老路径上。
 
 - **2026-10-14 补记**：用户随后要求用 saiku 工人把 TUI 做到日常可用，W1（Markdown / 主题 / 模型对话框）与 M3 第一段已合入；同日暂停派工，下一步重心转 GUI，剩余 TUI 队列可由替班按手册继续。**本机 C 盘已满：worktree、TEMP、构建输出都在 D 盘**（见 tasks/m4/README.md）。
 - **当前焦点只有一件事：Rust 后端的 headless 在 Ether 上可用**（PRODUCT_PLAN M2a–M2c）。TUI 主流程已可用（M4 只差 §7.5 的人工视觉对照）；两个桌面 GUI 冻结。
-- 一个可执行文件 `saiku`：工作目录下无参数运行进 TUI，带子命令进 headless。headless 的主用法是 Ether 的工人任务书；调度者靠 `saiku status` 一行 + 退出码判断「完成 / 在跑 / 卡死 / 出错」，不读长日志。健康由读者按时间戳计算，进程死了不能自称健康。
+- 一个可执行文件 `saiku`：带子命令进 headless/CLI；**无参数只打印用法（2026-12-18 起）**。
+  headless 的主用法是 Ether 的工人任务书；调度者靠 `saiku status` 一行 + 退出码判断「完成 / 在跑 / 卡死 / 出错」，不读长日志。健康由读者按时间戳计算，进程死了不能自称健康。
 - **底层只用 DSH 一个内核**：DS 走 `deepseek-official`（Messages 协议，DS 优势只在官方路由上成立），非 DS 走 DSH 的 pi-ai 路由。不再造 OpenCode/Claude 的执行内核；它们只作 TUI、Agent、工具定义的设计参考。「非 DS 用 DSH 不劣于 OpenCode」未测，是 M2d 的对照门。
-- **仓库主许可证是 Apache-2.0**（根 `LICENSE`，第三方归属见 `NOTICE`）。**TUI 的视觉与交互基线来自 OpenCode**（v1.19.0；主题资产取自 v2.0.27），不是原创视觉。直接移植或逐字取用的代码、主题必须保留 MIT notice（`crates/saiku-tui/LICENSE-OpenCode`），并在文件头标明来源。OpenCode 只是参考与移植来源，不是第二执行内核。
+- **仓库主许可证是 Apache-2.0**（根 `LICENSE`，第三方归属见 `NOTICE`）。TUI 的 OpenCode 移植部分（含 MIT notice）已随代码迁往 `saikudeck`；本仓不再包含这些代码。
 - 桌面版两块：Windows = C# + WinUI 2（不擅自换 WinUI 3 或 WebView），Linux = Rust + Kanesumi。都在后端本地服务（M5）之后经同一 IPC 接入。
 - 默认 Agent 是 Echo，具备完整工程角色、工具/权限、验证/交付纪律与用户提供的风格；Build/Plan 参考 OpenCode。提示词不能替代实际权限。
 - DSH 默认把会话日志随请求上传 DeepSeek（`session-log-deepseek`）。用户裁定前，Saiku 生成的 profile 关闭它；不吃 DSH 默认值。
@@ -48,7 +61,7 @@ GUI 怎么热插拔地研发与发布（Windows + Linux）：[docs/GUI_PLUGGABLE
 - workers 缺省路由 `opencode-go/deepseek-v4.1-flash`（用户 2026-10-14 指定）。密钥在 `%APPDATA%\saiku\auth.json`，**不得写进仓库或任务状态目录**。
 - 跑会消耗模型配额的测试前先问用户；用户已允许「少量用 4.1 flash 测试」。
 - `/REFS/` 只作本地参考，不入 Git，也不能成为生产构建依赖。复制 OpenCode 的实质部分保留 MIT notice；Claude Code 根许可证为商业条款，不默认复制源码或提示词。
-- 旧代码与数据保留。K1–K9 只约束既有 `kanesumi/`，U1–U18 继续约束既有 `uwp/`；旧协议的事件词汇、版本结论与实测只对旧组合成立，新 DSH 必须重新核对。
+- 旧代码与数据保留在历史记录里；K1–K9 与 U1–U18 现在约束 `saikudeck` 里的 `kanesumi/` 与 `uwp/`；旧协议的事件词汇、版本结论与实测只对旧组合成立，新 DSH 必须重新核对。
 
 下文保留旧实现约束与历史实测；其中「两条 GUI」「C# 协议层作为新宿主引用」及原分线安排不再支配新开发。若历史路线与当前产品方向冲突，以 PRODUCT_PLAN 为准；非冲突的工程/证据纪律继续执行。
 
@@ -78,6 +91,12 @@ saiku report <id>          # 终态后：Saiku 采集的事实与模型的陈述
 - **命名**：授权说的是**级别**（`readonly` / `workspace` / `full`，§5.6），不是 DSH 的沙箱档名；模型强度叫 **`effort`**，不是 opencode 的 `variant`。派工给别人看的东西一律用产品名。
 
 ## 旧实现与历史记录
+
+> **归档说明（2026-12-18）**：下面「旧实现与历史记录」、P1–P16、K1–K9、U1–U18 与
+> 旧状态表都是**历史记录**，其源码、工具脚本、文档与实测已随代码迁入 `saikudeck`
+> 仓库（`saikudeck/AGENTS.md` 是它们的现址）。保留在这里只为不和过往决策断开；
+> 其中引用的 `kanesumi/`、`uwp/`、C# `saiku-dsh/`、`crates/saiku-tui/` 等路径在
+> **本仓已不存在**，不要再在 saiku 里按这些路径构建或检查。
 
 此前 Saiku Deck 是 DeepSeek Harness 的原生桌面客户端，有两个并列实现，
 外加**一层两者共用的协议客户端**。
@@ -928,25 +947,29 @@ SDK 里 152 处引用、0 处定义。
 
 
 
+
 ## 构建
 
 ```bash
 # headless 日常用法（PRODUCT_PLAN §6.0）。首次：装运行时、写配置、存密钥。
-cargo build -p saiku-cli --release && cp target/release/saiku.exe ~/.cargo/bin/
 saiku runtime install            # 钉住的 DSH 装进 %LOCALAPPDATA%\saiku\runtime\
 saiku config init                # %APPDATA%\saiku\saiku.json；Ether 用 examples/ether/saiku.json
-saiku auth set opencode-go       # 密钥从 stdin 读
+saiku auth set deepseek          # 密钥从 stdin 读
 saiku run task.md --worktree dsh/<id> --accept "cargo test -p x" --detach
 saiku status --all               # 每件一行；单件时退出码 0/1/2/3/4/5/10/11
 saiku report <id>
+
+# 按场景选模型（模型信息库编进二进制，离线可用）
+saiku model list
+saiku model recommend bulk --json
+saiku model show deepseek/deepseek-v4.1-flash
 
 # **真实验证前先重编 release。** 改了代码却拿旧的 `target/release/saiku` 去跑真实任务，
 # 看到的「没生效」其实测的是旧二进制 —— 与 U16「`--no-build` 跑旧 dll」同一类。
 # `cargo test` 走 debug，真实场景走 release，两者不会互相更新。（2026-10-14 为此白跑两轮。）
 
-# Saiku Deck 产品 crate（core / dsh / cli）—— TUI 与 headless 的那一半
-# `--features saiku-cli/test-runtime` 是必需的：假 SDK 对端与隐藏子命令
-# 都在那个 feature 后面，发布构建里不存在它们。
+# 本仓只有三个 crate：core / dsh / cli。`--features saiku-cli/test-runtime` 是必需的：
+# 假 SDK 对端与隐藏子命令都在那个 feature 后面，发布构建里不存在它们。
 cargo test -p saiku-core -p saiku-dsh -p saiku-cli \
     --features saiku-cli/test-runtime --offline
 
@@ -955,97 +978,16 @@ cargo test -p saiku-core -p saiku-dsh -p saiku-cli \
 cargo run -p saiku-cli --bin saiku --features test-runtime -- worker run \
     --config tests/fixtures/worker-offline.json \
     --task tests/fixtures/worker-task.json --format jsonl --result result.json
-
-# 早期自绘 GUI 骨架（kanesumi 那一支，已暂停新增功能）
-cargo test
-cargo run --bin saiku-demo
-cargo run -p layout-bench --release
 ```
 
-```powershell
-# 协议层（saiku-dsh）—— 与界面无关，不需要窗口
-# 必须用这个包装脚本：它会在构建失败时炸，而不是拿旧 dll 继续跑（参 U16）
-powershell -File uwp\tools\sdk\run-cli.ps1 --list                      # 列磁盘上的会话
-powershell -File uwp\tools\sdk\run-cli.ps1 --load <会话 id>             # 重载一个已存会话
-powershell -File uwp\tools\sdk\run-cli.ps1 --prompt "…" --verify-reload # 发一条并比对实时/重放
+> TUI/GUI 的构建、探针与命令（`crates/saikudeck-tui`、`kanesumi/`、`uwp/`、旧 C# `saiku-dsh/`）
+> 已随代码迁往 `saikudeck` 的 `AGENTS.md`，不在本仓构建门内。
+> `crates/saiku-dsh` 是本仓的 **Rust** DSH 适配层；旧 **C#** `saiku-dsh/` 已迁出，两者不要混。
 
-# harness web 那条路（Remote 层，完整功能面）。它会起一个 `dsh web` 子进程 ——
-# **需要写 <DSH_HOME>\profiles\web**（内核每次启动都重写 cordis.yml），
-# 所以文件沙箱是 workspace-write 时它会以 EPERM 失败在 prepareProfile 上。
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-list                # 内核给的会话列表
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-list-raw            # 把「我们解析的那几个位置」打出来
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-verify <会话 id>     # follow 投影 vs 日志重放
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-check-all           # 全部会话逐一对账
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-mux-check           # 一条连接上同时开两条流，看串不串帧
-
-# 真发一条并消费 live 事件（A3）。**注意 `follow` 会 promote 会话**，所以这几条
-# 不只是读；发消息那两条还会真的消耗模型配额，跑之前想清楚。
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-prompt-live "收到"                          # 自动挑一个空会话
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-prompt-live "继续" --harness-target <id>     # 指定会话
-powershell -File uwp\tools\sdk\run-cli.ps1 --harness-prompt-live "x" --harness-target <id> `
-    --harness-model deepseek-official/deepseek-official    # 对照实验：故意用错的模型，看 finish 失败块
-
-# 重放不变式：对全部真实日志跑一遍（这是最接近回归测试的东西）
-dotnet run --project saiku-dsh\tools\log-probe -- --check-all "$env:APPDATA\dsh-desktop\harness\sessions"
-# 对照实验：展开打包行 + 按最朴素的方式消费增量，看断言会不会响。
-# **注意：在当前的日志上它观察不到差异**（参 P9），`log-probe` 会自己把这件事报出来。
-dotnet run --project saiku-dsh\tools\log-probe -- <日志路径> --check --no-replay
-```
-
-> 上面写的是 `powershell`（5.1）而不是 `pwsh`：这台机器上**没有装 PowerShell 7**，
-> `pwsh` 会报 `CommandNotFoundException`。`run-cli.ps1` 两个版本都能跑。
-
-```powershell
-# UWP 版本（必须 MSBuild + Release）
-$msbuild = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe"
-& $msbuild uwp\src\Saiku.csproj /t:Restore /p:Configuration=Release /p:Platform=x64
-& $msbuild uwp\src\Saiku.csproj /p:Configuration=Release /p:Platform=x64
-
-# 不跑程序时，唯一可用的检查是从零重建 —— 它会重新编译 XAML，
-# 增量构建可能漏掉 XAML 层面的错误。
-& $msbuild uwp\src\Saiku.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64
-
-# 部署：建证书 → 信任 → 签名 → 验证，一条命令给明确结论
-dotnet run --project uwp\tools\deploy-check
-Add-AppxPackage -Path uwp\src\AppPackages\**\*_x64.msix
-```
-
-**改完代码要提版本号再装。** 同版本号但内容不同的 MSIX 会被部署引擎拒装
-（`0x80073CFB`：「提供的程序包已安装，且禁止重新安装该程序包」）。
-如果每次都卸载重装，`LocalSettings` 会一并清掉 —— 于是「设置是否持久化」
-这类测试**永远测不出来**（会一直显示默认值，误判成没实现）。
-
-所以流程是：改 `Package.appxmanifest` 的 `Version` → 构建 → 签名 →
-**直接 `Add-AppxPackage` 覆盖安装**（不要先 `Remove-AppxPackage`）。
-
-```powershell
-# 看界面：驱动 + 截图（必须用 Windows PowerShell 5.1，不是 pwsh）
-$ps5 = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-& $ps5 -File uwp\tools\shot\Print.ps1 -Out shot.png     # 首选：不看焦点不看 Z 序
-& $ps5 -File uwp\tools\shot\Uia.ps1 -List               # 元素树
-& $ps5 -File uwp\tools\shot\Uia.ps1 -Invoke "会话" -Out shot.png
-
-# TUI 真终端探针（隐藏控制台 + 写按键 + 读屏幕；-Submit 会花一次小配额）
-& $ps5 -File crates\saiku-tui\tools\console-probe.ps1 -Exe D:\saiku\target-main\release\saiku.exe
-```
-
-**别用肉眼判断界面改没改。** `uwp/tools/shot/` 下的脚本是为了把这类判断做成
-可测量的：`ImgDiff.ps1` 做对照实验的差异分布，`GlyphDiff.ps1` 比字形，
-`ZoomRect.ps1` 放大真实像素。**声明「改好了」之前先出证据。**
-
-抓图的坑（都在脚本注释里）：全屏截图会抓到前台的程序，而**抓错窗口是静默失败** ——
-你会得到另一张应用的截图，然后据此判断「界面改坏了」。首选 `Print.ps1`
-（`PrintWindow` + `PW_RENDERFULLCONTENT`，不看焦点也不看 Z 序）。
-
-**别用 `Add-AppxPackage -Register` 装松散文件** —— 能注册成功但启动报
-`0x8027025B`。走「签名 MSIX → 安装」才是正路。
-
-签名有两处易错，都记在 `uwp/README.md`：证书主体必须与清单 `Publisher`
-**逐字一致**；证书要装进 `CurrentUser\Root`（只装 `TrustedPeople` 不够）。
-另注：PowerShell 的 `Import-Certificate` 写 `Root` 会报 "UI is not allowed"，
-但 **.NET 的 `X509Store` API 直接写就成功，不需要管理员** —— 那条报错是
-cmdlet 自身的限制而非权限问题。
-
-工具链注意：**Rust 默认工具链是 `gnu`**，而 `--target x86_64-pc-windows-msvc`
-在该工具链下不可用（`error[E0463]: can't find crate for 'std'`）。用
-`cargo +stable-x86_64-pc-windows-msvc` 或改默认工具链。
+> **发布（1.2.0 起，2026-12-18）**：版本只在 `Cargo.toml` 的 `[workspace.package]` 改。
+> 推送 `v*` tag 触发 `.github/workflows/release.yml`：自动构建 Windows ZIP/Setup、
+> Arch `.pkg.tar.zst`、Debian `.deb`、源码/AUR/skill 包，跑 `packaging/verify.py`，
+> 创建或更新 GitHub Release。`packaging/source.py`、`verify.py`、`packaging/debian/build.sh`
+> 都从 `Cargo.toml` 或二进制读取版本，不再在多个脚本里手写。CI 只构建 x86_64/amd64
+> 并做 `--version` 冒烟，**不代替**独立机器上的安装验收；手工步骤见
+> `docs/LINUX_RELEASE.md`。

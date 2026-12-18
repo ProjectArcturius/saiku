@@ -4,5 +4,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends dpkg-dev && rm 
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked --no-default-features -p saiku-cli && \
-    cargo test --locked -p saiku-core -p saiku-dsh -p saiku-tui -p saiku-cli --features saiku-cli/test-runtime
+    cargo test --locked -p saiku-core -p saiku-dsh -p saiku-cli --features saiku-cli/test-runtime
 CMD ["bash", "packaging/debian/build.sh", "/src/target/release/saiku", "/out"]

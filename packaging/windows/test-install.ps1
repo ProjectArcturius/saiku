@@ -8,7 +8,10 @@ if (Test-Path $destination) { throw 'Smoke destination already exists; choose a 
 $beforePath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $testTemp = [IO.Path]::GetFullPath("$Dist/../installer-temp")
 New-Item -ItemType Directory -Path $testTemp -Force | Out-Null
-$setup = Join-Path $Dist 'saiku-1.0.0-windows-x86_64-setup.exe'
+$setups = @(Get-ChildItem -LiteralPath $Dist -Filter 'saiku-*-windows-x86_64-setup.exe' -File)
+if ($setups.Count -ne 1) { throw "Expected exactly one Saiku setup file in $Dist, found $($setups.Count)" }
+$setup = $setups[0].FullName
+$version = $setups[0].Name -replace '^saiku-(.+)-windows-x86_64-setup\.exe$', '$1'
 function Run-Installer([string]$File, [string[]]$Arguments) {
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $File
@@ -28,10 +31,10 @@ function Run-Installer([string]$File, [string[]]$Arguments) {
 Run-Installer $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=addtopath', ('/DIR="' + $destination + '"'), ('/LOG="' + "$Dist/install-test.log" + '"'))
 try {
     $reported = & "$destination/saiku.exe" --version
-    if ($LASTEXITCODE -ne 0 -or $reported -ne 'saiku 1.0.0') { throw 'Installed binary is not 1.0.0' }
+    if ($LASTEXITCODE -ne 0 -or $reported -ne "saiku $version") { throw "Installed binary is not $version" }
     if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $destination) { throw 'Installer did not add user PATH' }
     if (-not (Test-Path $registry)) { throw 'Uninstall entry missing' }
-    foreach ($file in @('LICENSE','NOTICE','LICENSE-OpenCode','INSTALL.md','BUILD-INFO.json')) {
+    foreach ($file in @('LICENSE','NOTICE','INSTALL.md','BUILD-INFO.json')) {
         if (-not (Test-Path "$destination/$file")) { throw "Missing packaged file: $file" }
     }
     'Installed version, user PATH, uninstall entry and notices verified'

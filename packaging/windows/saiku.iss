@@ -5,7 +5,7 @@
   #define OutputDir "."
 #endif
 #ifndef Version
-  #define Version "1.0.0"
+  #error Version must be supplied by packaging/build-windows.ps1
 #endif
 
 [Setup]

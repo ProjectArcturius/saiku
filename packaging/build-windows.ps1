@@ -23,7 +23,6 @@ try {
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     Copy-Item -LiteralPath $binary -Destination "$stage/saiku.exe" -Force
     foreach ($file in @('LICENSE', 'NOTICE')) { Copy-Item -LiteralPath "$repo/$file" -Destination $stage -Force }
-    Copy-Item -LiteralPath "$repo/crates/saiku-tui/LICENSE-OpenCode" -Destination $stage -Force
     Copy-Item -LiteralPath "$repo/docs/INSTALL.md" -Destination $stage -Force
     foreach ($script in @('install.ps1','install.cmd','uninstall.ps1','uninstall.cmd')) {
         Copy-Item -LiteralPath "$PSScriptRoot/windows/$script" -Destination $stage -Force

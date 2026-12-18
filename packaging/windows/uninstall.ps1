@@ -11,7 +11,7 @@ if ($state.added_path) {
     [Environment]::SetEnvironmentVariable('Path',$restored,'User')
 }
 # Remove only the fixed package inventory. User data and unrelated files are preserved.
-foreach ($name in @('saiku.exe','BUILD-INFO.json','INSTALL.md','LICENSE','NOTICE','LICENSE-OpenCode','install.ps1','install.cmd','uninstall.ps1','uninstall.cmd','install-state.json')) {
+foreach ($name in @('saiku.exe','BUILD-INFO.json','INSTALL.md','LICENSE','NOTICE','install.ps1','install.cmd','uninstall.ps1','uninstall.cmd','install-state.json')) {
     $path = Join-Path $directory $name
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
 }

@@ -1,6 +1,7 @@
-# 安装 Saiku 1.0
+# 安装 Saiku
 
-本版发布 `saiku`（TUI + headless），不含冻结中的桌面 GUI。
+本版发布 `saiku`（派工 CLI + 调度者 skill + 模型信息库）。TUI / GUI 已迁往独立
+仓库 `saikudeck`；本仓二进制无参数运行只打印用法。
 
 **从 0.x / 旧发布升级**：先关掉所有正在运行的 `saiku`，删掉旧的安装目录（Cargo 目录或 `Programs\Saiku`）。
 第一次运行 `saiku` 时，旧安装留下的用户目录会原地改名为 `saiku`（配置、密钥、运行时与会话一起搬）；
@@ -8,13 +9,13 @@
 
 ## Windows x64
 
-推荐下载 `saiku-1.1.0-windows-x86_64-setup.exe`，双击安装。默认装到
+以 release 页面为准；1.2.0 的文件名是 `saiku-1.2.0-windows-x86_64-setup.exe`，双击安装。默认装到
 `%LOCALAPPDATA%\Programs\Saiku`，只改当前用户的 PATH，无需管理员权限。
 安装后**重新打开终端**，运行 `saiku --version`。也可用 Windows「已安装的应用」卸载；
 卸载只移除程序和安装器添加的 PATH，保留配置、密钥、运行时和会话。
 新安装目录放在用户 PATH 首位，避免继续启动 Cargo 目录中的旧 `saiku`。
 
-ZIP 版：解压 `saiku-1.1.0-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
+ZIP 版：解压 `saiku-1.2.0-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
 卸载时运行安装目录里的 `uninstall.cmd`。也可直接用 `./saiku.exe`，作为便携程序使用。
 不要把它解压到项目目录；两种安装方式选一种，不要混用升级。
 
@@ -45,17 +46,31 @@ saiku auth set opencode-go
 `runtime install` 联网安装钉住的 DSH `0.2.1-alpha.2`（数百 MB）；它不随安装包分发。
 默认关闭会话日志上传与个性化。升级程序不会覆盖已有配置；不要为升级使用 `config init --force`。
 
-在你的项目目录打开终端，运行 `saiku`。Enter 发送，Shift+Enter / Ctrl+J 换行，Esc 取消，
-Ctrl+P 命令，`/sessions` 恢复会话，`/reconnect` 重连内核，Ctrl+C 退出。
+在你的项目目录打开终端，运行 `saiku --help`。交互式 TUI 请安装 `saikudeck`；
+本仓的 `saiku` 负责派工与模型查询：
+
+```text
+saiku model recommend bulk
+saiku run task.md --accept "cargo test" --detach
+saiku watch <id> --attention
+saiku report <id> --wire
+```
+
+选模型前先看 `saiku model recommend <场景>`；模型库是内嵌的，离线可用。
 
 ## Linux
 
-本轮没有 Linux 构建机，Linux 二进制尚未构建或验证。
-维护者在 Arch 构建 AUR/deb 与补传资产的步骤见 [LINUX_RELEASE.md](https://github.com/ProjectArcturius/saiku/blob/main/docs/LINUX_RELEASE.md)。
+从 1.2.0 起，Linux 资产由 GitHub Actions 的 release 工作流在容器里构建：Arch
+x86_64 `.pkg.tar.zst`、Debian amd64 `.deb`，以及带源码 SHA256 的 AUR recipe
+（`saiku-1.2.0-aur.tar.gz`）。CI 只构建并做 `--version` 冒烟检查，**不等于已在
+独立 Arch/Debian 机器上完成安装验收**；手工复现与验收步骤见
+[LINUX_RELEASE.md](https://github.com/ProjectArcturius/saiku/blob/main/docs/LINUX_RELEASE.md)。
 
-Arch 本地安装：在生成的 AUR 包目录运行 `makepkg -si`。AUR recipe 准备就绪不代表已经发布到 AUR。
-Debian/Ubuntu：在满足 Node.js >=24 的系统里运行 `sudo apt install ./saiku_1.1.0-1_amd64.deb`。
+Arch：`sudo pacman -U saiku-1.2.0-1-x86_64.pkg.tar.zst`（或使用 AUR recipe）；
+Debian/Ubuntu：在满足 Node.js >=24 的系统里运行
+`sudo apt install ./saiku_1.2.0-1_amd64.deb`。
 deb 必须在 Debian 构建容器中生成，不要直接打包 Arch 的动态链接二进制。
+CI 的 yml 与脚本在 `.github/workflows/`、`packaging/arch/ci-build.sh`。
 
 ## 排障与数据位置
 

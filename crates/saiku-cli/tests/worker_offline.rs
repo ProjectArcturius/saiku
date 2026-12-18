@@ -624,13 +624,17 @@ fn conflicting_literal_and_task_inputs_are_rejected_without_running() {
     assert!(!case.state().join("runs").exists());
 }
 
+/// 无参数不再启动 TUI：TUI/GUI 已迁往 saikudeck，saiku 只打印用法。
+/// 退出 0 而不是 64 —— 「读取用法」不是用法错误；也确认它没有偷偷起一轮。
 #[test]
-fn no_arguments_without_a_terminal_reports_the_headless_alternative() {
+fn no_arguments_prints_usage_and_does_not_start_a_run() {
     let case = RunCase::new();
     let output = Command::new(binary()).env("SAIKU_CONFIG", &case.config)
         .current_dir(&case.workspace).output().unwrap();
-    assert_eq!(output.status.code(), Some(64));
-    assert!(String::from_utf8(output.stderr).unwrap().contains("交互终端"));
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("saiku run"), "stdout={stdout}");
+    assert!(stdout.contains("saikudeck"), "无参数时必须说明 TUI/GUI 在 saikudeck：{stdout}");
     assert!(!case.state().join("runs").exists());
 }
 

@@ -1,0 +1,199 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish (e.g. v1.2.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          case "$tag" in
+            v*) ;;
+            *) echo "expected a v-prefixed tag, got $tag" >&2; exit 1 ;;
+          esac
+          version="${tag#v}"
+          expected=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path('Cargo.toml').read_text(encoding='utf-8')
+          match = re.search(r'(?ms)^\[workspace\.package\]\s*$.*?^version\s*=\s*"([^"]+)"', text)
+          if not match:
+              raise SystemExit('Cargo.toml has no [workspace.package] version')
+          print(match.group(1))
+          PY
+          )
+          if [ "$version" != "$expected" ]; then
+            echo "tag version $version != Cargo.toml version $expected" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  source:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build source, AUR recipe and skill assets
+        run: python3 packaging/source.py --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-source
+          if-no-files-found: error
+          path: |
+            dist/saiku-*-source.tar.gz
+            dist/saiku-*-aur.tar.gz
+            dist/saiku-*-dispatch-skill.tar.gz
+            dist/SHA256SUMS-source.txt
+            dist/SHA256SUMS-skills.txt
+            dist/saiku-aur/
+
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build Windows ZIP and Setup
+        shell: pwsh
+        run: ./packaging/build-windows.ps1 -OutDir "$PWD/dist"
+      - name: Smoke-test portable ZIP binary
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem 'dist' -Filter 'saiku-*-windows-x86_64.zip' -File | Select-Object -First 1
+          if (-not $zip) { throw 'no Windows ZIP produced' }
+          $dest = Join-Path $env:RUNNER_TEMP 'saiku-zip-smoke'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest -Force
+          $reported = & (Join-Path $dest 'saiku.exe') --version
+          if ($LASTEXITCODE -ne 0 -or $reported -ne "saiku ${{ needs.meta.outputs.version }}") {
+            throw "ZIP binary reports '$reported', expected saiku ${{ needs.meta.outputs.version }}"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          if-no-files-found: error
+          path: |
+            dist/saiku-*-windows-x86_64.zip
+            dist/saiku-*-windows-x86_64-setup.exe
+            dist/SHA256SUMS-windows.txt
+
+  linux:
+    needs: [meta, source]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-source
+          path: dist
+      - name: Build Arch package in Arch container
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/src" -w /src archlinux:latest bash packaging/arch/ci-build.sh /src/dist
+      - name: Build Debian package in Debian container
+        run: |
+          set -euo pipefail
+          image="saiku-deb:${{ needs.meta.outputs.version }}"
+          docker build -f packaging/debian/Dockerfile -t "$image" .
+          docker run --rm -v "$PWD/dist:/out" "$image"
+      - name: Smoke-test Debian package layout and binary
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/dist" -e VERSION rust:1.95.0-bookworm bash -c '
+            set -euo pipefail
+            tmp=$(mktemp -d)
+            dpkg-deb -x /dist/saiku_*.deb "$tmp"
+            reported=$("$tmp/usr/bin/saiku" --version)
+            if [ "$reported" != "saiku $VERSION" ]; then
+              echo "deb binary reports $reported, expected saiku $VERSION" >&2
+              exit 1
+            fi
+            echo "$reported"
+          '
+      - name: Linux checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum saiku-*.pkg.tar.zst saiku_*.deb > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          if-no-files-found: error
+          path: |
+            dist/saiku-*.pkg.tar.zst
+            dist/saiku_*.deb
+            dist/SHA256SUMS-linux.txt
+
+  publish:
+    needs: [meta, source, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify all release assets
+        run: python3 packaging/verify.py dist
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "dist/saiku-${VERSION}-windows-x86_64.zip"
+            "dist/saiku-${VERSION}-windows-x86_64-setup.exe"
+            "dist/saiku-${VERSION}-source.tar.gz"
+            "dist/saiku-${VERSION}-aur.tar.gz"
+            "dist/saiku-${VERSION}-dispatch-skill.tar.gz"
+            "dist/saiku_${VERSION}-1_amd64.deb"
+            "dist/saiku-${VERSION}-1-x86_64.pkg.tar.zst"
+            "dist/SHA256SUMS-windows.txt"
+            "dist/SHA256SUMS-source.txt"
+            "dist/SHA256SUMS-skills.txt"
+            "dist/SHA256SUMS-linux.txt"
+          )
+          for asset in "${assets[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "missing release asset: $asset" >&2
+              exit 1
+            fi
+          done
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Saiku ${VERSION}" \
+              --notes-file "docs/releases/v${VERSION}.md"
+          fi
