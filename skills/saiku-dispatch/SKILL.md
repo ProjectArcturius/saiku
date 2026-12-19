@@ -1,6 +1,6 @@
 ---
 name: saiku-dispatch
-description: Dispatch coding work to Saiku worker agents and follow it to a decision. Load only when the user explicitly asks to use Saiku, to dispatch/delegate to workers, or for multi-agent work; never installs anything without the user's approval.
+description: Dispatch coding work to Saiku worker agents and follow it to a decision. Load when the user explicitly asks to use Saiku, to dispatch/delegate to workers, or for multi-agent work, or marks work with swarm/swarming or zerg/zerging; never installs anything without the user's approval.
 ---
 
 # Saiku 派工
@@ -14,6 +14,7 @@ Saiku 是**派工器**：你（调度者）把任务派给工人 Agent，工人�
 
 - 「用 saiku」「让 saiku 去派」「派个工人」「让工人做」；
 - 「多 agent 协作」「并行做这几件事」「派出去做」；
+- 用户把一件活说成 `swarm` / `zerg`（含 `swarming` / `zerging`，不限词性），要你着手或继续做；
 - 用户给了一份任务书并要求派工。
 
 用户只是在问 saiku 是什么、讨论方案、或让你自己改代码时，**不要**加载或执行本 skill。
@@ -42,6 +43,52 @@ saiku auth ls          # 只列名字，不读、不打印 auth.json
 用户拒绝就停止，不找替代方案。
 
 ## 2. 派工
+
+### 2.0 工作状态标记：swarm / zerg
+
+`swarm` 与 `zerg` 在本 skill 里不是新子命令，也不是字面的蜂群、虫族或某个外部框架。
+它们是用户给当前工作下的**工作方法 / 工作量标记**：直接翻译成现有 Saiku 调用，不要只解释
+词义，也不要发明 `saiku swarm` / `saiku zerg`。
+
+**先识别词形，不判词性。** 只约定四个表面形式（大小写不敏感）：`swarm`、`swarming`、
+`zerg`、`zerging`。原词可作任何词性：名词（「来一个 swarm」）、动词（「zerg 它」）、
+动名词或分词（「正在 swarming」）、修饰语（「swarm 这一轮」）都指同一个状态；不必有
+`saiku` 字样，也不要求它作谓语。带 `-ing` 是已见变体；不要自行扩展屈折表或拉进别的词。
+只有它确实在工作请求里标记做法或强度时才算；谈真实蜂群 / 虫族、讨论术语本身不算。
+
+| 状态 | 你要做什么 | 基线投入 |
+|---|---|---|
+| `swarm` / `swarming` | 默认把当前活拆成多条并行派工 | 普通派工的模型、effort、时长 |
+| `zerg` / `zerging` | 以 swarm 为底，把能用的投入拉到可行上限（10× swarm） | 可行范围内尽可能高 |
+
+**`swarm`：默认多条 Saiku 并行。**
+
+- 先按 §2.2 把当前活拆成彼此可独立推进、可独立验收的**宏观任务**，不要按工具调用或小步骤
+  切碎。只要有至少两个真正可并行的单元，就不要只派一个；人数由独立单元数决定，不设固定
+  常数。确实只有一个可写单元时，只留一个写者，并行份额只放只读研究、查证或审阅。
+- 每个单元一件工人任务：独立 `--id`，同批分别执行 `saiku run <task.md> ... --detach`。
+  **不要等前一件 `watch` 完才发下一件**；各自要写仓库时各用 `--worktree dsh/<id>`，
+  同一路径同一时刻仍只允许一个写者。用户明确给了人数就按它截断。
+- swarm 默认不抬高投入：按 §2.1 / §2.1b 的普通取值和用户给的范围派。发完后再按 §3 对
+  每个 `--id` 起 `saiku watch <id> --attention`，不要把并行盯工变成手搓轮询。
+
+**`zerg`：以 swarm 为基线，把投入拉到可行上限（目标 10× swarm）。**
+
+- 先只**列出** swarm 基线（B 个单元、正常模型 / effort 档位与时长），再一次性派出放大后
+  的批次；不要先实跑一遍 swarm 再重来。zerg 的目标是相对基线总投入约 10×：优先把并行
+  工人 / 候选面朝 `10×B` 铺开（被真实并发上限截住就占满上限），每个工人再用允许范围内
+  更强 / 最高的模型与 effort、更长时长和更多复核。10× 是总投入目标，不要求每个旋钮
+  分别乘十，也不是把同一任务原样重试十次。独立单元不够时，多出的名额用于独立实现候选、
+  反证、测试或审阅；每个写者仍用独立 worktree，不制造并发写冲突。
+- 在用户没有钉死的范围内，用 `saiku model recommend hard --json` 和 `saiku model show`
+  确认后选可用且最强的模型，`--effort` 取该模型支持的最高档；`--timeout` 取用户允许
+  范围内的上限。长程任务可加 `--goal` 并提高 `--goal-rounds`。用户明确指定的人数、模型、
+  effort、时间、费用、授权、验收仍是硬边界，不借 zerg 改动它们。
+- 先看 `saiku ga ls`：有集团军时按各账户的并发总额铺开，用 `--ga <id>` 取号；没有池或
+  名额更少时，按实际可用的并发 / 限额铺，把能开的都开。撞上限就停在那里并记下实际规模，
+  不要悄悄退回普通 swarm，也不要为凑 10× 超发或绕限流。
+- Saiku 没有 `--tokens` 或全局并发旋钮，不要编造；10× 是投入强度基准，不是「保证花掉
+  10 倍 token」。仍按 §3 盯每个任务，按 §4 逐个验收；不越权、不擅自安装、不无限重派。
 
 ### 2.1 参数从哪来
 
