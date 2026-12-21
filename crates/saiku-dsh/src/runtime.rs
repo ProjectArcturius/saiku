@@ -278,6 +278,21 @@ fn llm_rows<'a>(routes: impl Iterator<Item = &'a RouteSpec>) -> Vec<Value> {
             if let Some(base) = &route.base_url {
                 config["baseURL"] = json!(base);
             }
+            // 自定义 DeepSeek 原生网关（如 Tokencake）的模型 id 不在 DSH 内置
+            // 目录里；带上配置的目录，避免它们退化成未登记的 text-only 路由。
+            if !route.models.is_empty() {
+                let models: Vec<Value> = route.models.iter().map(|m| {
+                    let mut v = json!({ "id": m.id });
+                    if let Some(name) = &m.name {
+                        v["name"] = json!(name);
+                    }
+                    if let Some(cw) = m.context_window {
+                        v["contextWindow"] = json!(cw);
+                    }
+                    v
+                }).collect();
+                config["models"] = Value::Array(models);
+            }
             rows.push(json!({ "id": "llm-deepseek", "config": config }));
             continue;
         }
@@ -644,6 +659,55 @@ mod tests {
         assert!(!rows.iter().any(|r| r["id"] == "session-log-deepseek"));
         let ds = rows.iter().find(|r| r["id"] == "llm-deepseek").unwrap();
         assert_eq!(ds["config"]["apiKeyEnv"], "SAIKU_KEY_DEEPSEEK");
+        assert_eq!(ds["config"]["models"][0]["id"], "deepseek-v4.1-flash");
+        assert!(ds["config"]["models"][0]["name"].is_null());
+        assert!(!rows.iter().any(|r| r["id"] == "llm-pi-ai"));
+    }
+
+    #[test]
+    fn native_gateway_keeps_configured_model_catalog() {
+        let mut route = pi_route();
+        route.provider_id = "tokencake".into();
+        route.adapter = "deepseek-official".into();
+        route.api = Some("deepseek".into());
+        route.base_url = Some("https://api.test.tokenca.ke/v1".into());
+        route.headers = BTreeMap::new();
+        route.models = vec![
+            RouteModel {
+                id: "deepseek/deepseek-v4.1-flash".into(),
+                name: Some("DeepSeek V4.1 Flash".into()),
+                context_window: Some(1_000_000),
+            },
+            RouteModel {
+                id: "deepseek/deepseek-v4.1-flash-1017".into(),
+                name: None,
+                context_window: None,
+            },
+        ];
+        route.key_env = "SAIKU_KEY_TOKENCAKE".into();
+        let plan = resolve(
+            "workspace-development", "echo", None, &["."], &["."], true, false, false, Value::Null, None,
+        )
+        .unwrap();
+        let g = guard(&plan, Permission::Workspace).unwrap();
+        let text = render_patch(&PatchInput {
+            route: &route,
+            persona_suffix: "",
+            session_log_upload: false,
+            session_search: false,
+            tool_report: false,
+            blocking_tools: false,
+            guard: &g,
+        });
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let rows = v.as_array().unwrap();
+        let ds = rows.iter().find(|r| r["id"] == "llm-deepseek").unwrap();
+        assert_eq!(ds["config"]["apiKeyEnv"], "SAIKU_KEY_TOKENCAKE");
+        assert_eq!(ds["config"]["baseURL"], "https://api.test.tokenca.ke/v1");
+        assert_eq!(ds["config"]["models"][0]["id"], "deepseek/deepseek-v4.1-flash");
+        assert_eq!(ds["config"]["models"][0]["name"], "DeepSeek V4.1 Flash");
+        assert_eq!(ds["config"]["models"][0]["contextWindow"], 1_000_000);
+        assert_eq!(ds["config"]["models"][1]["id"], "deepseek/deepseek-v4.1-flash-1017");
         assert!(!rows.iter().any(|r| r["id"] == "llm-pi-ai"));
     }
 
@@ -1054,4 +1118,3 @@ mod tests {
         assert_eq!(Permission::Full.stricter(Permission::Workspace), Permission::Workspace);
     }
 }
-

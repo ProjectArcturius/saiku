@@ -5,9 +5,9 @@
 //! 模型写作 `<provider>/<model>`，按**第一个** `/` 切分（与 OpenCode `util/model.ts` 一致，
 //! modelID 里带 `/` 也能用）。
 //!
-//! 执行仍归 DSH：这里只把供应商翻译成 DSH 的路由 —— DeepSeek 官方走 DSH 原生 Messages
-//! 适配（`deepseek-official`），其余走 DSH 的 pi-ai 路由。`npm` 字段只用来推断协议，
-//! **不加载任何 npm 包**。
+//! 执行仍归 DSH：这里只把供应商翻译成 DSH 的路由 —— DeepSeek 官方与 Tokencake 等
+//! Messages 兼容网关走 DSH 原生 DeepSeek 适配（`deepseek-official`），其余走 DSH 的
+//! pi-ai 路由。`npm` 字段只用来推断协议，**不加载任何 npm 包**。
 //!
 //! 凭据与配置分开（同 OpenCode 的 `auth.json`），密钥只以环境变量形式交给运行时子进程，
 //! 生成的 patch 里只写变量名。
@@ -67,7 +67,11 @@ pub struct ModelConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DshAdapter {
     /// DSH 原生 Messages 适配。
-    DeepSeekOfficial { base_url: Option<String> },
+    DeepSeekOfficial {
+        base_url: Option<String>,
+        /// 原生网关要显式声明的模型目录；空表示继续用 DSH 默认目录。
+        models: Vec<(String, ModelConfig)>,
+    },
     /// DSH 的 pi-ai 路由。
     PiAi {
         api: String,
@@ -135,6 +139,17 @@ pub fn builtin(id: &str) -> Option<ProviderConfig> {
             },
             ..Default::default()
         }),
+        // Tokencake 的 /v1/messages 是 DeepSeek 原生 Messages 接口。
+        // 走原生适配器才能保留 thinking 回放、缓存计量和原生协议语义。
+        "tokencake" => Some(ProviderConfig {
+            name: Some("Tokencake".into()),
+            api: Some("deepseek".into()),
+            options: ProviderOptions {
+                base_url: Some("https://api.test.tokenca.ke/v1".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         _ => None,
     }
 }
@@ -188,7 +203,7 @@ pub fn resolve(
             SpecError::new(
                 code::CONFIG_INVALID,
                 format!(
-                    "未知供应商 `{provider_id}`：配置的 provider 块里没有，也不是内置的（deepseek、opencode-go）"
+                    "未知供应商 `{provider_id}`：配置的 provider 块里没有，也不是内置的（deepseek、opencode-go、tokencake）"
                 ),
             )
         })?;
@@ -224,9 +239,11 @@ pub fn resolve(
         .map(|(k, v)| (k.clone(), v.replace("{task_id}", task_id)))
         .collect();
     let (dsh_provider, adapter) = if api == "deepseek" {
+        let models: Vec<(String, ModelConfig)> =
+            config.models.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         (
             DEEPSEEK_OFFICIAL_ROUTE.to_string(),
-            DshAdapter::DeepSeekOfficial { base_url: config.options.base_url.clone() },
+            DshAdapter::DeepSeekOfficial { base_url: config.options.base_url.clone(), models },
         )
     } else {
         let mut models: Vec<(String, ModelConfig)> =
@@ -275,12 +292,19 @@ impl ResolvedRoute {
             }
         };
         let (adapter, api, base_url, headers, models, display_name) = match &self.adapter {
-            DshAdapter::DeepSeekOfficial { base_url } => (
+            DshAdapter::DeepSeekOfficial { base_url, models } => (
                 DEEPSEEK_OFFICIAL_ROUTE.to_string(),
                 None,
                 base_url.clone(),
                 BTreeMap::new(),
-                Vec::new(),
+                models
+                    .iter()
+                    .map(|(id, m)| crate::config::RouteModel {
+                        id: id.clone(),
+                        name: m.name.clone(),
+                        context_window: m.context_window,
+                    })
+                    .collect(),
                 None,
             ),
             DshAdapter::PiAi { api, base_url, headers, models, display_name } => (
@@ -300,7 +324,9 @@ impl ResolvedRoute {
             ),
         };
         Ok(crate::config::RouteSpec {
-            provider_id: self.provider_id.clone(),
+            // initialize 认的是 DSH 路由名（deepseek-official），不是用户的
+            // provider 标签（tokencake/deepseek）；原标签留给凭据查找。
+            provider_id: self.dsh_provider.clone(),
             adapter,
             api,
             base_url,
@@ -309,7 +335,7 @@ impl ResolvedRoute {
             display_name,
             key_env: self.key_env.clone(),
             key_source,
-            auth_id: None,
+            auth_id: Some(self.provider_id.clone()),
         })
     }
 }
@@ -346,7 +372,7 @@ pub fn read_key_from_spec(spec: &crate::config::RouteSpec, auth_path: &Path) -> 
         provider_id: spec.auth_id.clone().unwrap_or_else(|| spec.provider_id.clone()),
         dsh_provider: String::new(),
         model: String::new(),
-        adapter: DshAdapter::DeepSeekOfficial { base_url: None },
+        adapter: DshAdapter::DeepSeekOfficial { base_url: None, models: Vec::new() },
         key_env: spec.key_env.clone(),
         key_source: source,
     };
@@ -476,6 +502,45 @@ mod tests {
         let route = resolve("deepseek/deepseek-flash", &BTreeMap::new(), "t").unwrap();
         assert_eq!(route.dsh_provider, DEEPSEEK_OFFICIAL_ROUTE);
         assert!(matches!(route.adapter, DshAdapter::DeepSeekOfficial { .. }));
+    }
+
+    #[test]
+    fn tokencake_builtin_maps_deepseek_to_the_native_route() {
+        let route = resolve("tokencake/deepseek/deepseek-v4.1-flash", &BTreeMap::new(), "t").unwrap();
+        assert_eq!(route.dsh_provider, DEEPSEEK_OFFICIAL_ROUTE);
+        assert_eq!(route.key_env, "SAIKU_KEY_TOKENCAKE");
+        match route.adapter {
+            DshAdapter::DeepSeekOfficial { base_url, models } => {
+                assert_eq!(base_url.as_deref(), Some("https://api.test.tokenca.ke/v1"));
+                assert!(models.is_empty());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn deepseek_gateway_keeps_model_catalog_and_dsh_route_identity() {
+        let raw = r#"{
+            "tokencake": {
+                "api": "deepseek",
+                "options": { "baseURL": "https://api.test.tokenca.ke/v1" },
+                "models": {
+                    "deepseek/deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash", "contextWindow": 1000000 }
+                }
+            }
+        }"#;
+        let providers: BTreeMap<String, ProviderConfig> = serde_json::from_str(raw).unwrap();
+        let route = resolve("tokencake/deepseek/deepseek-v4.1-flash", &providers, "t").unwrap();
+        assert_eq!(route.dsh_provider, DEEPSEEK_OFFICIAL_ROUTE);
+        assert!(matches!(&route.adapter, DshAdapter::DeepSeekOfficial { models, .. } if models.len() == 1));
+        let spec = route.to_spec().unwrap();
+        assert_eq!(spec.provider_id, DEEPSEEK_OFFICIAL_ROUTE);
+        assert_eq!(spec.adapter, DEEPSEEK_OFFICIAL_ROUTE);
+        assert_eq!(spec.key_env, "SAIKU_KEY_TOKENCAKE");
+        assert_eq!(spec.auth_id.as_deref(), Some("tokencake"));
+        assert_eq!(spec.models[0].id, "deepseek/deepseek-v4.1-flash");
+        assert_eq!(spec.models[0].name.as_deref(), Some("DeepSeek V4.1 Flash"));
+        assert_eq!(spec.models[0].context_window, Some(1_000_000));
     }
 
     #[test]
