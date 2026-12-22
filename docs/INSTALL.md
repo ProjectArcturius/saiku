@@ -9,13 +9,13 @@
 
 ## Windows x64
 
-以 release 页面为准；1.2.0 的文件名是 `saiku-1.2.0-windows-x86_64-setup.exe`，双击安装。默认装到
+以 release 页面为准；1.2.1 的文件名是 `saiku-1.2.1-windows-x86_64-setup.exe`，双击安装。默认装到
 `%LOCALAPPDATA%\Programs\Saiku`，只改当前用户的 PATH，无需管理员权限。
 安装后**重新打开终端**，运行 `saiku --version`。也可用 Windows「已安装的应用」卸载；
 卸载只移除程序和安装器添加的 PATH，保留配置、密钥、运行时和会话。
 新安装目录放在用户 PATH 首位，避免继续启动 Cargo 目录中的旧 `saiku`。
 
-ZIP 版：解压 `saiku-1.2.0-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
+ZIP 版：解压 `saiku-1.2.1-windows-x86_64.zip`，双击 `install.cmd` 即可安装到同一用户目录并加入 PATH，
 卸载时运行安装目录里的 `uninstall.cmd`。也可直接用 `./saiku.exe`，作为便携程序使用。
 不要把它解压到项目目录；两种安装方式选一种，不要混用升级。
 
@@ -62,13 +62,13 @@ saiku report <id> --wire
 
 从 1.2.0 起，Linux 资产由 GitHub Actions 的 release 工作流在容器里构建：Arch
 x86_64 `.pkg.tar.zst`、Debian amd64 `.deb`，以及带源码 SHA256 的 AUR recipe
-（`saiku-1.2.0-aur.tar.gz`）。CI 只构建并做 `--version` 冒烟检查，**不等于已在
+（`saiku-1.2.1-aur.tar.gz`）。CI 只构建并做 `--version` 冒烟检查，**不等于已在
 独立 Arch/Debian 机器上完成安装验收**；手工复现与验收步骤见
 [LINUX_RELEASE.md](https://github.com/ProjectArcturius/saiku/blob/main/docs/LINUX_RELEASE.md)。
 
-Arch：`sudo pacman -U saiku-1.2.0-1-x86_64.pkg.tar.zst`（或使用 AUR recipe）；
+Arch：`sudo pacman -U saiku-1.2.1-1-x86_64.pkg.tar.zst`（或使用 AUR recipe）；
 Debian/Ubuntu：在满足 Node.js >=24 的系统里运行
-`sudo apt install ./saiku_1.2.0-1_amd64.deb`。
+`sudo apt install ./saiku_1.2.1-1_amd64.deb`。
 deb 必须在 Debian 构建容器中生成，不要直接打包 Arch 的动态链接二进制。
 CI 的 yml 与脚本在 `.github/workflows/`、`packaging/arch/ci-build.sh`。
 

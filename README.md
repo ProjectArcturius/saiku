@@ -1,6 +1,6 @@
 # Saiku
 
-**当前版本 1.2.0**：[安装](docs/INSTALL.md) · [发布说明](docs/releases/v1.2.0.md)。
+**当前版本 1.2.1**：[安装](docs/INSTALL.md) · [发布说明](docs/releases/v1.2.1.md)。
 
 **Saiku 是给调度者 Agent 用的派工器**：一个 Rust CLI 核心 + 一份调度者 skill +
 一份模型信息库。调度者把任务书递进来，工人 Agent 在 DSH 内核里干活、少说话、
